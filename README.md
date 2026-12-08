@@ -3,13 +3,13 @@
 
 # Zed Custom (`custom-sidebar`)
 
-Zed Custom 是基于 [Zed](https://github.com/zed-industries/zed) 官方稳定版的个人定制版，目前对应上游 **v1.30.2**。
+Zed Custom 是基于 [Zed](https://github.com/zed-industries/zed) 官方稳定版的个人定制版，目前对应上游 **v1.31.0**。
 
 官方 Zed 的 Agent Panel 在会话多、对话长的时候不好用：侧边栏分不清哪个会话属于哪个项目、哪个还在运行；对话记录里大量思考和工具调用步骤，用户的问题被淹没在其中，也没法在多个问题之间快速跳转。
 
 界面设计的灵感来自 [T3 Code](https://github.com/pingdotgg/t3code)：按项目分组的紧凑会话列表、一眼可见的会话状态、干净的对话视图。Zed Custom 把这套思路搬进 Zed，同时保留 Zed 作为编辑器的全部能力。
 
-Zed Custom 只改动 Agent Panel，编辑器的其他部分与上游一致。相对 v1.30.2，定制共改动 18 个文件，约 3.4k 行。
+Zed Custom 只改动 Agent Panel，编辑器的其他部分与上游一致。相对 v1.31.0，定制共改动 18 个文件，约 3.4k 行。
 
 <p align="center">
   <img src="./docs/images/custom-agent-sidebar.png" alt="Zed Custom 界面：左侧 Agent 会话列表，中间对话视图，右侧编辑区" width="1000" />

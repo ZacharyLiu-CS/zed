@@ -74,26 +74,34 @@ jobs:
 
           REBASED=false
           if [[ "$TARGET_TAG" != "$BASE_TAG" ]]; then
-            echo "Rebasing custom commits onto $TARGET_TAG..."
-            if git rebase --onto "$TARGET_TAG" "$BASE_TAG" HEAD; then
+            # Rebase onto the previous stable tag also replays preview-branch
+            # commits that are reachable from this branch but are not ancestors
+            # of the stable tag. Those commits conflict immediately (for example
+            # crates/zed/RELEASE_CHANNEL). Replay only the custom tree diff.
+            echo "Replaying custom changes from $BASE_TAG onto $TARGET_TAG..."
+            OLD_HEAD="$(git rev-parse HEAD)"
+            git checkout --detach "$TARGET_TAG"
+            if git diff --binary "$BASE_TAG" "$OLD_HEAD" | git apply --3way --index; then
+              if ! git diff --cached --quiet; then
+                git commit -m "Replay custom changes onto ${TARGET_TAG}"
+              fi
               git push --force-with-lease origin HEAD:custom-sidebar
               REBASED=true
-              echo "Successfully rebased and pushed custom-sidebar onto $TARGET_TAG."
+              echo "Successfully replayed custom changes onto $TARGET_TAG."
             else
-              git rebase --abort || true
-              ISSUE_TITLE="Auto-rebase onto ${TARGET_TAG} failed (merge conflict)"
+              git reset --hard "$TARGET_TAG"
+              ISSUE_TITLE="Auto-update onto ${TARGET_TAG} failed (merge conflict)"
               EXISTING_ISSUE="$(gh issue list --state open --search "\"${ISSUE_TITLE}\" in:title" --json number --jq '.[0].number // empty')"
               if [[ -z "$EXISTING_ISSUE" ]]; then
                 gh issue create \
                   --title "$ISSUE_TITLE" \
-                  --body "Automatic rebase of \`custom-sidebar\` from \`${BASE_TAG}\` onto \`${TARGET_TAG}\` hit a merge conflict.
+                  --body "Applying the custom diff from \`${BASE_TAG}\` onto \`${TARGET_TAG}\` hit a merge conflict.
 
           Run locally to resolve:
           \`\`\`bash
-          git fetch origin --tags
-          git checkout custom-sidebar
-          git rebase --onto ${TARGET_TAG} ${BASE_TAG} custom-sidebar
-          git push --force-with-lease fork custom-sidebar
+          git fetch upstream --tags
+          git checkout --detach ${TARGET_TAG}
+          git diff --binary ${BASE_TAG} fork/custom-sidebar | git apply --3way --index
           \`\`\`"
               fi
               echo "should_build=false" >> "$GITHUB_OUTPUT"

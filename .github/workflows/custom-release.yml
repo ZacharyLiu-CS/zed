@@ -26,6 +26,9 @@ concurrency:
 permissions:
   contents: write
   issues: write
+  # Replayed commits include this workflow file. Without workflows: write,
+  # GITHUB_TOKEN refuses the push.
+  workflows: write
 
 jobs:
   sync-upstream:
@@ -85,7 +88,7 @@ jobs:
               if ! git diff --cached --quiet; then
                 git commit -m "Replay custom changes onto ${TARGET_TAG}"
               fi
-              git push --force-with-lease origin HEAD:custom-sidebar
+              git push --force-with-lease="refs/heads/custom-sidebar:${OLD_HEAD}" origin HEAD:custom-sidebar
               REBASED=true
               echo "Successfully replayed custom changes onto $TARGET_TAG."
             else

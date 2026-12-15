@@ -26,9 +26,6 @@ concurrency:
 permissions:
   contents: write
   issues: write
-  # Replayed commits include this workflow file. Without workflows: write,
-  # GITHUB_TOKEN refuses the push.
-  workflows: write
 
 jobs:
   sync-upstream:
@@ -71,26 +68,38 @@ jobs:
             exit 1
           fi
 
-          BASE_TAG="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*')"
+          # git describe follows ancestry. A branch that merged an older stable tag
+          # still describes as that tag after the code has moved on, and a commit
+          # parented on the new stable tag would change .github/workflows.
+          # GITHUB_TOKEN cannot push workflow file changes, so record the base
+          # explicitly and keep the workflow directory byte-for-byte identical.
+          if [[ -f .custom-upstream-tag ]]; then
+            BASE_TAG="$(tr -d '[:space:]' < .custom-upstream-tag)"
+          else
+            BASE_TAG="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*')"
+          fi
           echo "Current base tag: $BASE_TAG"
           echo "Target upstream tag: $TARGET_TAG"
 
           REBASED=false
           if [[ "$TARGET_TAG" != "$BASE_TAG" ]]; then
-            # Rebase onto the previous stable tag also replays preview-branch
-            # commits that are reachable from this branch but are not ancestors
-            # of the stable tag. Those commits conflict immediately (for example
-            # crates/zed/RELEASE_CHANNEL). Replay only the custom tree diff.
             echo "Replaying custom changes from $BASE_TAG onto $TARGET_TAG..."
             OLD_HEAD="$(git rev-parse HEAD)"
             git checkout --detach "$TARGET_TAG"
-            if git diff --binary "$BASE_TAG" "$OLD_HEAD" | git apply --3way --index; then
-              if ! git diff --cached --quiet; then
-                git commit -m "Replay custom changes onto ${TARGET_TAG}"
-              fi
-              git push --force-with-lease="refs/heads/custom-sidebar:${OLD_HEAD}" origin HEAD:custom-sidebar
+            if git diff --binary "$BASE_TAG" "$OLD_HEAD" -- . ':(exclude).github/workflows' ':(exclude).custom-upstream-tag' | git apply --3way --index; then
+              # checkout alone keeps workflow files that exist only on the new
+              # stable tag. Remove the directory first so the tree matches the
+              # previous branch tip exactly.
+              git rm -rf --quiet .github/workflows
+              git checkout "$OLD_HEAD" -- .github/workflows
+              printf '%s\n' "$TARGET_TAG" > .custom-upstream-tag
+              git add -- .github/workflows .custom-upstream-tag
+              TREE="$(git write-tree)"
+              NEW_COMMIT="$(git commit-tree "$TREE" -p "$OLD_HEAD" -m "Replay custom changes onto ${TARGET_TAG}")"
+              git push --force-with-lease="refs/heads/custom-sidebar:${OLD_HEAD}" origin "${NEW_COMMIT}:custom-sidebar"
+              git checkout --detach "$NEW_COMMIT"
               REBASED=true
-              echo "Successfully replayed custom changes onto $TARGET_TAG."
+              echo "Successfully replayed custom changes onto $TARGET_TAG as ${NEW_COMMIT}."
             else
               git reset --hard "$TARGET_TAG"
               ISSUE_TITLE="Auto-update onto ${TARGET_TAG} failed (merge conflict)"
@@ -104,7 +113,7 @@ jobs:
           \`\`\`bash
           git fetch upstream --tags
           git checkout --detach ${TARGET_TAG}
-          git diff --binary ${BASE_TAG} fork/custom-sidebar | git apply --3way --index
+          git diff --binary ${BASE_TAG} fork/custom-sidebar -- . ':(exclude).github/workflows' | git apply --3way --index
           \`\`\`"
               fi
               echo "should_build=false" >> "$GITHUB_OUTPUT"

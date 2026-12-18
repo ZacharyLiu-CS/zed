@@ -208,8 +208,8 @@ jobs:
       - name: Package Zed Custom.app and Zed-Custom-aarch64.dmg
         id: package
         env:
-          CUSTOM_CODESIGN_P12: ${{ secrets.CUSTOM_CODESIGN_P12 }}
-          CUSTOM_CODESIGN_PASSWORD: ${{ secrets.CUSTOM_CODESIGN_PASSWORD }}
+          CUSTOM_CODESIGN_P12: ${{ secrets.MAC }}
+          CUSTOM_CODESIGN_PASSWORD: ${{ secrets.MACPASS }}
         run: |
           set -euo pipefail
           target_triple="aarch64-apple-darwin"
@@ -297,7 +297,7 @@ jobs:
             fi
             codesign --force --deep --keychain "$SIGN_KEYCHAIN" --entitlements "${app_path}/Contents/Resources/zed.entitlements" --sign "$SIGN_IDENTITY" "${app_path}" -v
           else
-            echo "CUSTOM_CODESIGN_P12 not set; falling back to ad-hoc signing"
+            echo "MAC or MACPASS secret not set; falling back to ad-hoc signing"
             codesign --force --deep --entitlements "${app_path}/Contents/Resources/zed.entitlements" --sign - "${app_path}" -v
           fi
 

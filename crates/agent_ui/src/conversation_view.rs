@@ -4396,7 +4396,8 @@ fn plan_label_markdown_style(
     window: &Window,
     cx: &App,
 ) -> MarkdownStyle {
-    let default_md_style = MarkdownStyle::themed(MarkdownFont::Agent, window, cx);
+    let default_md_style = MarkdownStyle::themed(MarkdownFont::Agent, window, cx)
+        .with_compact_spacing();
 
     MarkdownStyle {
         base_text_style: TextStyle {

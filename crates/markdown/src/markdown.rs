@@ -112,6 +112,7 @@ pub struct MarkdownStyle {
     pub code_block: StyleRefinement,
     pub code_block_overflow_x_scroll: bool,
     pub inline_code: TextStyleRefinement,
+    pub inline_code_border_color: Option<Hsla>,
     pub block_quote: TextStyleRefinement,
     pub link: TextStyleRefinement,
     pub link_callback: Option<LinkStyleCallback>,
@@ -127,6 +128,11 @@ pub struct MarkdownStyle {
     pub paragraph_line_height: DefiniteLength,
     /// Bottom margin of top-level lists only
     pub list_spacing: Pixels,
+    pub list_item_spacing: Pixels,
+    pub list_indent: Pixels,
+    pub list_item_gap: Pixels,
+    pub list_marker_color: Option<Hsla>,
+    pub collapse_list_and_quote_margins: bool,
     /// Horizontal (`x`) and vertical (`y`) padding of table cells
     pub table_cell_padding: Point<Pixels>,
     pub height_is_multiple_of_line_height: bool,
@@ -149,6 +155,7 @@ impl Default for MarkdownStyle {
             code_block: Default::default(),
             code_block_overflow_x_scroll: false,
             inline_code: Default::default(),
+            inline_code_border_color: None,
             block_quote: Default::default(),
             link: Default::default(),
             link_callback: None,
@@ -163,6 +170,11 @@ impl Default for MarkdownStyle {
             paragraph_spacing: px(8.),
             paragraph_line_height: rems(1.3).into(),
             list_spacing: px(0.),
+            list_item_spacing: px(4.),
+            list_indent: px(10.),
+            list_item_gap: px(4.),
+            list_marker_color: None,
+            collapse_list_and_quote_margins: false,
             table_cell_padding: point(px(4.), px(2.)),
             height_is_multiple_of_line_height: false,
             prevent_mouse_interaction: false,
@@ -313,45 +325,99 @@ impl MarkdownStyle {
                 ..Default::default()
             },
             soft_break_as_hard_break: matches!(font, MarkdownFont::Agent),
-            heading_level_styles: matches!(font, MarkdownFont::Agent).then_some(
-                HeadingLevelStyles {
-                    h1: Some(TextStyleRefinement {
-                        font_size: Some(rems(1.15).into()),
-                        ..Default::default()
-                    }),
-                    h2: Some(TextStyleRefinement {
-                        font_size: Some(rems(1.1).into()),
-                        ..Default::default()
-                    }),
-                    h3: Some(TextStyleRefinement {
-                        font_size: Some(rems(1.05).into()),
-                        ..Default::default()
-                    }),
-                    h4: Some(TextStyleRefinement {
-                        font_size: Some(rems(1.).into()),
-                        ..Default::default()
-                    }),
-                    h5: Some(TextStyleRefinement {
-                        font_size: Some(rems(0.95).into()),
-                        ..Default::default()
-                    }),
-                    h6: Some(TextStyleRefinement {
-                        font_size: Some(rems(0.875).into()),
-                        ..Default::default()
-                    }),
-                },
-            ),
             ..Default::default()
         };
 
-        if is_preview {
-            style.with_preview_overrides(
+        match font {
+            MarkdownFont::Preview => style.with_preview_overrides(
                 colors,
                 theme_settings.markdown_preview_heading_font_weight(),
-            )
-        } else {
-            style
+            ),
+            MarkdownFont::Agent => {
+                style.with_agent_overrides(colors, ui_font_size, buffer_font_size)
+            }
+            MarkdownFont::Editor => style,
         }
+    }
+
+    fn with_agent_overrides(
+        mut self,
+        colors: &theme::ThemeColors,
+        ui_font_size: Pixels,
+        buffer_font_size: Pixels,
+    ) -> Self {
+        self.container_style.text.font_size = Some(ui_font_size.into());
+        self.container_style.text.font_family = Some(self.base_text_style.font_family.clone());
+
+        self.base_text_style.line_height = relative(1.65);
+        self.paragraph_line_height = relative(1.65);
+        self.paragraph_spacing = px(14.);
+
+        self.list_spacing = px(14.);
+        self.list_item_spacing = px(8.);
+        self.list_indent = px(14.);
+        self.list_item_gap = px(8.);
+        self.list_marker_color = Some(colors.text_muted);
+        self.collapse_list_and_quote_margins = true;
+
+        self.table_cell_padding = point(px(12.), px(6.));
+
+        let inline_code_font_size = buffer_font_size.min(ui_font_size * 0.9);
+        self.inline_code.font_size = Some(inline_code_font_size.into());
+        self.inline_code.background_color = Some(colors.editor_foreground.opacity(0.08));
+        self.inline_code_border_color = Some(colors.border_variant.opacity(0.55));
+
+        self.block_quote.color = Some(colors.text_muted);
+
+        self.code_block.padding = EdgesRefinement {
+            top: Some(DefiniteLength::Absolute(AbsoluteLength::Pixels(px(12.)))),
+            left: Some(DefiniteLength::Absolute(AbsoluteLength::Pixels(px(14.)))),
+            right: Some(DefiniteLength::Absolute(AbsoluteLength::Pixels(px(14.)))),
+            bottom: Some(DefiniteLength::Absolute(AbsoluteLength::Pixels(px(12.)))),
+        };
+        self.code_block.margin.top = Some(Length::Definite(px(6.).into()));
+        self.code_block.margin.bottom = Some(Length::Definite(px(14.).into()));
+        let code_block_corner_radius = AbsoluteLength::Pixels(px(6.));
+        self.code_block.corner_radii.top_left = Some(code_block_corner_radius);
+        self.code_block.corner_radii.top_right = Some(code_block_corner_radius);
+        self.code_block.corner_radii.bottom_left = Some(code_block_corner_radius);
+        self.code_block.corner_radii.bottom_right = Some(code_block_corner_radius);
+
+        self.heading.text.color = Some(colors.text);
+        self.heading.text.font_weight = Some(FontWeight::SEMIBOLD);
+        self.heading.text.line_height = Some(relative(1.35));
+        self.heading.margin.top = Some(Length::Definite(px(12.).into()));
+        self.heading.margin.bottom = Some(Length::Definite(px(10.).into()));
+
+        self.heading_level_styles = Some(HeadingLevelStyles {
+            h1: Some(TextStyleRefinement {
+                font_size: Some((ui_font_size * 1.32).into()),
+                ..Default::default()
+            }),
+            h2: Some(TextStyleRefinement {
+                font_size: Some((ui_font_size * 1.2).into()),
+                ..Default::default()
+            }),
+            h3: Some(TextStyleRefinement {
+                font_size: Some((ui_font_size * 1.1).into()),
+                ..Default::default()
+            }),
+            h4: Some(TextStyleRefinement {
+                font_size: Some(ui_font_size.into()),
+                ..Default::default()
+            }),
+            h5: Some(TextStyleRefinement {
+                font_size: Some((ui_font_size * 0.95).into()),
+                ..Default::default()
+            }),
+            h6: Some(TextStyleRefinement {
+                font_size: Some((ui_font_size * 0.875).into()),
+                color: Some(colors.text_muted),
+                ..Default::default()
+            }),
+        });
+
+        self
     }
 
     fn with_preview_overrides(
@@ -443,6 +509,15 @@ impl MarkdownStyle {
     pub fn with_muted_text(mut self, cx: &App) -> Self {
         let colors = self.effective_theme(cx).colors();
         self.base_text_style.color = colors.text_muted;
+        self
+    }
+
+    pub fn with_compact_spacing(mut self) -> Self {
+        self.base_text_style.line_height = rems(1.3).into();
+        self.paragraph_line_height = rems(1.3).into();
+        self.paragraph_spacing = px(0.);
+        self.list_spacing = px(0.);
+        self.list_item_spacing = px(2.);
         self
     }
 
@@ -2073,6 +2148,7 @@ impl MarkdownElement {
 
         let mut code_style = self.style.inline_code.clone();
         let chip_background = code_style.background_color.take();
+        let chip_border = self.style.inline_code_border_color;
 
         if let Some(url) = link_url {
             builder.push_link(url.clone(), range.clone());
@@ -2084,7 +2160,7 @@ impl MarkdownElement {
                 .unwrap_or_else(|| self.style.link.clone());
             builder.push_text_style(code_style);
             builder.push_text_style(link_style);
-            builder.push_code_chip_text(text, range, chip_background);
+            builder.push_code_chip_text(text, range, chip_background, chip_border);
             builder.pop_text_style();
             builder.pop_text_style();
         } else {
@@ -2092,7 +2168,7 @@ impl MarkdownElement {
                 code_style.color = self.style.link.color.or(code_style.color);
             }
             builder.push_text_style(code_style);
-            builder.push_code_chip_text(text, range, chip_background);
+            builder.push_code_chip_text(text, range, chip_background, chip_border);
             builder.pop_text_style();
         }
     }
@@ -2437,8 +2513,8 @@ impl MarkdownElement {
         builder.push_div(
             div()
                 .when(!self.style.height_is_multiple_of_line_height, |el| {
-                    el.mb_1()
-                        .gap_1()
+                    el.mb(self.style.list_item_spacing)
+                        .gap(self.style.list_item_gap)
                         .line_height(self.style.paragraph_line_height)
                 })
                 .h_flex()
@@ -2450,8 +2526,11 @@ impl MarkdownElement {
         builder.push_div(div().flex_1().min_w_0(), range, markdown_end);
     }
 
-    fn pop_markdown_list_item(&self, builder: &mut MarkdownElementBuilder) {
+    fn pop_markdown_list_item(&self, builder: &mut MarkdownElementBuilder, is_last_in_list: bool) {
         builder.pop_div();
+        if self.style.collapse_list_and_quote_margins && is_last_in_list {
+            builder.modify_current_div(|el| el.mb_0());
+        }
         builder.pop_div();
     }
 
@@ -3114,11 +3193,18 @@ impl Element for MarkdownElement {
                             }
                         }
                         MarkdownTag::List(bullet_index) => {
+                            let has_preceding_inline_text = self
+                                .style
+                                .collapse_list_and_quote_margins
+                                && !builder.pending_line.text.is_empty();
                             builder.push_list(*bullet_index);
                             let is_top_level = builder.list_stack.len() == 1;
                             builder.push_div(
                                 div()
-                                    .pl_2p5()
+                                    .pl(self.style.list_indent)
+                                    .when(!is_top_level && has_preceding_inline_text, |this| {
+                                        this.mt(self.style.list_item_spacing)
+                                    })
                                     .when(is_top_level, |this| this.mb(self.style.list_spacing)),
                                 range,
                                 markdown_end,
@@ -3159,9 +3245,19 @@ impl Element for MarkdownElement {
                                     .child(checkbox)
                                     .into_any_element()
                             } else if let Some(bullet_index) = builder.next_bullet_index() {
-                                div().child(format!("{}.", bullet_index)).into_any_element()
+                                div()
+                                    .when_some(self.style.list_marker_color, |this, color| {
+                                        this.text_color(color)
+                                    })
+                                    .child(format!("{}.", bullet_index))
+                                    .into_any_element()
                             } else {
-                                div().child("•").into_any_element()
+                                div()
+                                    .when_some(self.style.list_marker_color, |this, color| {
+                                        this.text_color(color)
+                                    })
+                                    .child("•")
+                                    .into_any_element()
                             };
                             self.push_markdown_list_item(&mut builder, bullet, range, markdown_end);
                         }
@@ -3270,10 +3366,13 @@ impl Element for MarkdownElement {
                                     .when(!self.style.table_columns_min_size, |this| {
                                         this.grid_cols_max_content(column_count as u16)
                                     })
-                                    .mb_2()
-                                    .border(px(1.5))
+                                    .mb(self.style.paragraph_spacing)
+                                    .when_else(
+                                        self.style.collapse_list_and_quote_margins,
+                                        |this| this.border_1().rounded_md(),
+                                        |this| this.border(px(1.5)).rounded_sm(),
+                                    )
                                     .border_color(colors.border)
-                                    .rounded_sm()
                                     .restrict_scroll_to_axis()
                                     .custom_scrollbars(
                                         Scrollbars::new(ScrollAxes::Horizontal)
@@ -3336,6 +3435,10 @@ impl Element for MarkdownElement {
 
                             builder.push_text_style(TextStyleRefinement {
                                 text_align: Some(text_align),
+                                line_height: self
+                                    .style
+                                    .collapse_list_and_quote_margins
+                                    .then_some(relative(1.45)),
                                 ..Default::default()
                             });
                             builder.push_div(cell_div, range, markdown_end);
@@ -3359,6 +3462,22 @@ impl Element for MarkdownElement {
                         current_img_block_range.take();
                     }
                     MarkdownTagEnd::Paragraph => {
+                        if self.style.collapse_list_and_quote_margins
+                            && !self.style.height_is_multiple_of_line_height
+                        {
+                            let next_event =
+                                parsed_markdown.events.get(index + 1).map(|(_, event)| event);
+                            if matches!(
+                                next_event,
+                                Some(MarkdownEvent::End(
+                                    MarkdownTagEnd::Item | MarkdownTagEnd::BlockQuote(_)
+                                ))
+                            ) {
+                                builder.modify_current_div(|el| el.mb_0());
+                            } else if !builder.list_stack.is_empty() {
+                                builder.modify_current_div(|el| el.mb(self.style.list_item_spacing));
+                            }
+                        }
                         self.pop_markdown_paragraph(&mut builder);
                     }
                     MarkdownTagEnd::Heading(_) => {
@@ -3442,16 +3561,48 @@ impl Element for MarkdownElement {
                             });
                         }
 
+                        if self.style.collapse_list_and_quote_margins
+                            && !self.style.height_is_multiple_of_line_height
+                        {
+                            let next_event =
+                                parsed_markdown.events.get(index + 1).map(|(_, event)| event);
+                            if matches!(
+                                next_event,
+                                Some(MarkdownEvent::End(
+                                    MarkdownTagEnd::Item | MarkdownTagEnd::BlockQuote(_)
+                                ))
+                            ) {
+                                builder.modify_current_div(|el| el.mb_0());
+                            }
+                        }
+
                         // Pop the parent container.
                         builder.pop_div();
                     }
                     MarkdownTagEnd::HtmlBlock => builder.pop_div(),
                     MarkdownTagEnd::List(_) => {
                         builder.pop_list();
+                        if self.style.collapse_list_and_quote_margins
+                            && !builder.list_stack.is_empty()
+                            && !self.style.height_is_multiple_of_line_height
+                        {
+                            let next_event =
+                                parsed_markdown.events.get(index + 1).map(|(_, event)| event);
+                            if !matches!(
+                                next_event,
+                                Some(MarkdownEvent::End(MarkdownTagEnd::Item))
+                            ) {
+                                builder.modify_current_div(|el| el.mb(self.style.list_item_spacing));
+                            }
+                        }
                         builder.pop_div();
                     }
                     MarkdownTagEnd::Item => {
-                        self.pop_markdown_list_item(&mut builder);
+                        let is_last_in_list = matches!(
+                            parsed_markdown.events.get(index + 1).map(|(_, event)| event),
+                            Some(MarkdownEvent::End(MarkdownTagEnd::List(_)))
+                        );
+                        self.pop_markdown_list_item(&mut builder, is_last_in_list);
                     }
                     MarkdownTagEnd::Emphasis => builder.pop_text_style(),
                     MarkdownTagEnd::Strong => builder.pop_text_style(),
@@ -4089,6 +4240,13 @@ impl DivStackEntry {
     }
 }
 
+#[derive(Clone)]
+struct CodeChip {
+    range: Range<usize>,
+    background_color: Hsla,
+    border_color: Option<Hsla>,
+}
+
 #[derive(Default)]
 struct PendingLine {
     text: String,
@@ -4096,7 +4254,7 @@ struct PendingLine {
     source_mappings: Vec<SourceMapping>,
     /// Rendered (not source) indices, so chips hug the glyphs and ignore
     /// unrendered characters like the surrounding backticks
-    code_chips: Vec<(Range<usize>, Hsla)>,
+    code_chips: Vec<CodeChip>,
 }
 
 struct ListStackEntry {
@@ -4142,15 +4300,18 @@ impl MarkdownElementBuilder {
         text: &str,
         source_range: Range<usize>,
         chip_background: Option<Hsla>,
+        chip_border: Option<Hsla>,
     ) {
         let chip_start = self.pending_line.text.len();
         self.push_text(text, source_range);
-        if let Some(background) = chip_background {
+        if let Some(background_color) = chip_background {
             let chip_end = self.pending_line.text.len();
             if chip_start < chip_end {
-                self.pending_line
-                    .code_chips
-                    .push((chip_start..chip_end, background));
+                self.pending_line.code_chips.push(CodeChip {
+                    range: chip_start..chip_end,
+                    background_color,
+                    border_color: chip_border,
+                });
             }
         }
     }
@@ -4697,7 +4858,7 @@ struct RenderedLine {
     /// Highlighted source ranges intersecting this line, in paint order
     highlights: SmallVec<[(Range<usize>, Hsla); 1]>,
     /// Inline code chip ranges intersecting this line, in rendered indices
-    code_chips: SmallVec<[(Range<usize>, Hsla); 1]>,
+    code_chips: SmallVec<[CodeChip; 1]>,
     is_source_anchor: bool,
 }
 
@@ -4714,17 +4875,21 @@ impl RenderedLine {
             return;
         }
 
-        for (rendered_range, color) in &self.code_chips {
-            self.for_each_bounds_in_rendered_range(
+        for chip in &self.code_chips {
+            self.for_each_bounds_and_font_size_in_rendered_range(
                 &wrapped_line_segments,
-                rendered_range.clone(),
-                |bounds| {
-                    // Kept to a hair since the layout reserves no padding and
+                chip.range.clone(),
+                |bounds, font_size| {
+                    // Kept narrow since the layout reserves no padding and
                     // anything wider eats the gap to neighboring words
-                    let horizontal_outset = px(1.);
-                    // Inset vertically so the chip hugs the glyphs like a badge
-                    // instead of filling the whole line box
-                    let vertical_inset = bounds.size.height * 0.1;
+                    let horizontal_outset = px(1.5);
+                    // Size the chip relative to glyph font size rather than the full
+                    // line box so generous line heights keep clean vertical air
+                    // between adjacent lines' code badges.
+                    let max_chip_height = bounds.size.height * 0.8;
+                    let chip_height = (font_size * 1.28).min(max_chip_height);
+                    let vertical_inset =
+                        ((bounds.size.height - chip_height) * 0.5).max(Pixels::ZERO);
                     let chip_bounds = Bounds {
                         origin: point(
                             bounds.origin.x - horizontal_outset,
@@ -4735,13 +4900,23 @@ impl RenderedLine {
                             bounds.size.height - vertical_inset * 2.,
                         ),
                     };
+                    let (border_widths, border_color, border_style) =
+                        if let Some(border_color) = chip.border_color {
+                            (Edges::all(px(1.)), border_color, BorderStyle::Solid)
+                        } else {
+                            (
+                                Edges::default(),
+                                Hsla::transparent_black(),
+                                BorderStyle::default(),
+                            )
+                        };
                     window.paint_quad(quad(
                         chip_bounds,
                         CHIP_CORNER_RADIUS,
-                        *color,
-                        Edges::default(),
-                        Hsla::transparent_black(),
-                        BorderStyle::default(),
+                        chip.background_color,
+                        border_widths,
+                        border_color,
+                        border_style,
                     ));
                 },
             );
@@ -4826,6 +5001,19 @@ impl RenderedLine {
         rendered_range: Range<usize>,
         mut f: impl FnMut(Bounds<Pixels>),
     ) {
+        self.for_each_bounds_and_font_size_in_rendered_range(
+            wrapped_line_segments,
+            rendered_range,
+            move |bounds, _font_size| f(bounds),
+        );
+    }
+
+    fn for_each_bounds_and_font_size_in_rendered_range(
+        &self,
+        wrapped_line_segments: &[WrappedLineSegment],
+        rendered_range: Range<usize>,
+        mut f: impl FnMut(Bounds<Pixels>, Pixels),
+    ) {
         let layout = &self.layout;
         let line_bounds = layout.bounds();
         let line_height = layout.line_height();
@@ -4843,6 +5031,7 @@ impl RenderedLine {
 
             let wrapped_line = &wrapped_line_segment.layout;
             let unwrapped_layout = &wrapped_line.unwrapped_layout;
+            let font_size = unwrapped_layout.font_size;
             let wrapped_line_start = wrapped_line_segment.start;
             let wrapped_line_end = wrapped_line_segment.end;
             let mut row_top = wrapped_line_segment.row_top;
@@ -4876,10 +5065,13 @@ impl RenderedLine {
                             + unwrapped_layout.x_for_index(index - wrapped_line_start)
                             - row_start_x
                     };
-                    f(Bounds::from_corners(
-                        point(x_for_index(selection_start), row_top),
-                        point(x_for_index(selection_end), row_top + line_height),
-                    ));
+                    f(
+                        Bounds::from_corners(
+                            point(x_for_index(selection_start), row_top),
+                            point(x_for_index(selection_end), row_top + line_height),
+                        ),
+                        font_size,
+                    );
                 }
 
                 row_start = row_end;
@@ -8190,7 +8382,53 @@ mod tests {
                 agent_h1.font_weight, None,
                 "the preview heading weight must not leak into agent markdown"
             );
+            assert_eq!(agent_style.heading.text.font_weight, Some(FontWeight::SEMIBOLD));
         });
+    }
+
+    #[gpui::test]
+    fn test_agent_markdown_tight_and_loose_lists_have_consistent_spacing(cx: &mut TestAppContext) {
+        ensure_theme_initialized(cx);
+
+        let style = {
+            let window = cx.add_empty_window();
+            window.update(|window, cx| MarkdownStyle::themed(MarkdownFont::Agent, window, cx))
+        };
+
+        assert_eq!(style.paragraph_spacing, px(14.));
+        assert_eq!(style.list_spacing, px(14.));
+        assert_eq!(style.list_item_spacing, px(8.));
+        assert_eq!(style.table_cell_padding, point(px(12.), px(6.)));
+
+        let tight = cx.new(|cx| Markdown::new("- first\n- second\n\nAfter".into(), None, None, cx));
+        let loose =
+            cx.new(|cx| Markdown::new("- first\n\n- second\n\nAfter".into(), None, None, cx));
+        cx.run_until_parked();
+
+        let tight_rendered = render_markdown_entity_in_view(tight, style.clone(), None, None, cx);
+        let loose_rendered = render_markdown_entity_in_view(loose, style, None, None, cx);
+
+        let tight_item_gap =
+            tight_rendered.lines[1].layout.bounds().top() - tight_rendered.lines[0].layout.bounds().bottom();
+        let loose_item_gap =
+            loose_rendered.lines[1].layout.bounds().top() - loose_rendered.lines[0].layout.bounds().bottom();
+        assert!(
+            (tight_item_gap - loose_item_gap).abs() <= px(0.5),
+            "tight ({tight_item_gap:?}) and loose ({loose_item_gap:?}) list item gaps should match"
+        );
+
+        let tight_after_list_gap =
+            tight_rendered.lines[2].layout.bounds().top() - tight_rendered.lines[1].layout.bounds().bottom();
+        let loose_after_list_gap =
+            loose_rendered.lines[2].layout.bounds().top() - loose_rendered.lines[1].layout.bounds().bottom();
+        assert!(
+            (tight_after_list_gap - loose_after_list_gap).abs() <= px(0.5),
+            "tight ({tight_after_list_gap:?}) and loose ({loose_after_list_gap:?}) post-list gaps should match"
+        );
+        assert!(
+            tight_after_list_gap > tight_item_gap,
+            "post-list gap ({tight_after_list_gap:?}) should exceed intra-list item gap ({tight_item_gap:?})"
+        );
     }
 
     #[gpui::test]
@@ -9376,7 +9614,7 @@ mod tests {
                 let text = line.layout.text();
                 line.code_chips
                     .iter()
-                    .map(|(range, color)| (text[range.clone()].to_string(), *color))
+                    .map(|chip| (text[chip.range.clone()].to_string(), chip.background_color))
                     .collect::<Vec<_>>()
             })
             .collect()

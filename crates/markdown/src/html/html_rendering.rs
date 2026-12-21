@@ -149,9 +149,17 @@ impl MarkdownElement {
         markdown_end: usize,
         cx: &mut App,
     ) {
-        builder.push_div(div().pl_2p5(), &list.source_range, markdown_end);
+        let is_top_level = list.depth <= 1;
+        builder.push_div(
+            div()
+                .pl(self.style.list_indent)
+                .when(is_top_level, |this| this.mb(self.style.list_spacing)),
+            &list.source_range,
+            markdown_end,
+        );
 
-        for list_item in &list.items {
+        let item_count = list.items.len();
+        for (item_index, list_item) in list.items.iter().enumerate() {
             let bullet = match list_item.item_type {
                 ParsedHtmlListItemType::Ordered(order) => html_list_item_prefix(
                     order as usize,
@@ -165,7 +173,12 @@ impl MarkdownElement {
 
             self.push_markdown_list_item(
                 builder,
-                div().child(bullet).into_any_element(),
+                div()
+                    .when_some(self.style.list_marker_color, |this, color| {
+                        this.text_color(color)
+                    })
+                    .child(bullet)
+                    .into_any_element(),
                 &list_item.source_range,
                 markdown_end,
             );
@@ -176,7 +189,7 @@ impl MarkdownElement {
                 markdown_end,
                 cx,
             );
-            self.pop_markdown_list_item(builder);
+            self.pop_markdown_list_item(builder, item_index + 1 == item_count);
         }
 
         builder.pop_div();

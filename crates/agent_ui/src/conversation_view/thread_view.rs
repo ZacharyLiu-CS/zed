@@ -9806,6 +9806,12 @@ impl ThreadView {
 
         let mut style =
             MarkdownStyle::themed(MarkdownFont::Agent, window, cx).with_agent_buffer_font(cx);
+        style.code_block.padding = gpui::EdgesRefinement {
+            top: Some(DefiniteLength::Absolute(AbsoluteLength::Pixels(px(8.)))),
+            left: Some(DefiniteLength::Absolute(AbsoluteLength::Pixels(px(8.)))),
+            right: Some(DefiniteLength::Absolute(AbsoluteLength::Pixels(px(8.)))),
+            bottom: Some(DefiniteLength::Absolute(AbsoluteLength::Pixels(px(8.)))),
+        };
         style.container_style.text.font_size = Some(rems_from_px(12_f32).into());
         style.container_style.text.line_height = Some(rems_from_px(17_f32).into());
         style.height_is_multiple_of_line_height = true;
@@ -12116,6 +12122,7 @@ impl ThreadView {
                                 prevent_mouse_interaction: true,
                                 ..MarkdownStyle::themed(MarkdownFont::Agent, window, cx)
                                     .with_muted_text(cx)
+                                    .with_compact_spacing()
                             },
                             cx,
                         ),
@@ -12130,7 +12137,9 @@ impl ThreadView {
                     .w_full()
                     .child(self.render_markdown(
                         tool_call.label.clone(),
-                        MarkdownStyle::themed(MarkdownFont::Agent, window, cx).with_muted_text(cx),
+                        MarkdownStyle::themed(MarkdownFont::Agent, window, cx)
+                            .with_muted_text(cx)
+                            .with_compact_spacing(),
                         cx,
                     ))
                     .into_any()

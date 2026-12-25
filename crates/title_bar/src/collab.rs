@@ -5,8 +5,8 @@ use call::{ActiveCall, Room};
 use channel::ChannelStore;
 use client::{User, proto::PeerId};
 use gpui::{
-    AnyElement, Empty, Hsla, IntoElement, MouseButton, PathBuilder, Styled, TaskExt, WeakEntity,
-    canvas, point,
+    AnyElement, Empty, Hsla, IntoElement, MouseButton, PathBuilder, ScreenCaptureSource, Styled,
+    TaskExt, WeakEntity, canvas, point,
 };
 use gpui::{App, Task, Window};
 use icons::IconName;
@@ -14,7 +14,6 @@ use livekit_client::ConnectionQuality;
 use project::WorktreeSettings;
 use remote_connection::RemoteConnectionModal;
 use rpc::proto::{self};
-use screen_capture::ScreenCaptureSource;
 use settings::{Settings as _, SettingsLocation};
 use theme::ActiveTheme;
 use ui::{
@@ -365,7 +364,7 @@ impl TitleBar {
         let is_screen_sharing = room.is_sharing_screen();
         let can_use_microphone = room.can_use_microphone();
         let can_share_projects = room.can_share_projects();
-        let screen_sharing_supported = screen_capture::is_supported(cx);
+        let screen_sharing_supported = cx.is_screen_capture_supported();
 
         let stats = room
             .diagnostics()
@@ -618,7 +617,7 @@ impl TitleBar {
             )
             .when(can_use_microphone && screen_sharing_supported, |parent| {
                 #[cfg(target_os = "linux")]
-                let is_wayland = cx.compositor_name() == "Wayland";
+                let is_wayland = gpui::guess_compositor() == "Wayland";
                 #[cfg(not(target_os = "linux"))]
                 let is_wayland = false;
 
@@ -708,7 +707,7 @@ impl TitleBar {
                     .toggle_state(self.screen_share_popover_handle.is_deployed()),
             )
             .menu(|window, cx| {
-                let screens = screen_capture::sources(cx);
+                let screens = cx.screen_capture_sources();
                 Some(ContextMenu::build(window, cx, |context_menu, _, cx| {
                     cx.spawn(async move |this: WeakEntity<ContextMenu>, cx| {
                         let screens = screens.await??;
@@ -771,7 +770,7 @@ impl TitleBar {
 
 /// Picks the screen to share when clicking on the main screen sharing button.
 fn pick_default_screen(cx: &App) -> Task<anyhow::Result<Option<Rc<dyn ScreenCaptureSource>>>> {
-    let source = screen_capture::sources(cx);
+    let source = cx.screen_capture_sources();
     cx.spawn(async move |_| {
         let available_sources = source.await??;
         Ok(available_sources

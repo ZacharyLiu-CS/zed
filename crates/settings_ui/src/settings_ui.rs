@@ -22,7 +22,9 @@ use project::{DisableAiSettings, Project, ProjectPath, Worktree, WorktreeId};
 use release_channel::ReleaseChannel;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use settings::{Settings, SettingsContent, SettingsStore, initial_project_settings_content};
+use settings::{
+    IntoGpui, Settings, SettingsContent, SettingsStore, initial_project_settings_content,
+};
 use std::{
     any::{Any, TypeId, type_name},
     cell::RefCell,
@@ -1070,7 +1072,7 @@ struct SearchDocument {
 
 struct SearchIndex {
     documents: Vec<SearchDocument>,
-    fuzzy_match_candidates: Arc<Vec<StringMatchCandidate>>,
+    fuzzy_match_candidates: Vec<StringMatchCandidate>,
     key_lut: Vec<SearchKeyLUTEntry>,
 }
 
@@ -2411,13 +2413,14 @@ impl SettingsWindow {
                         .collect::<Vec<usize>>()
                 }
             });
+            let cancel_flag = std::sync::atomic::AtomicBool::new(false);
             let fuzzy_search_task = fuzzy::match_strings(
-                search_index.fuzzy_match_candidates.clone(),
+                search_index.fuzzy_match_candidates.as_slice(),
                 &query,
                 false,
                 true,
                 search_index.fuzzy_match_candidates.len(),
-                Default::default(),
+                &cancel_flag,
                 cx.background_executor().clone(),
             );
 
@@ -2562,7 +2565,7 @@ impl SettingsWindow {
         self.search_index = Some(Arc::new(SearchIndex {
             documents,
             key_lut,
-            fuzzy_match_candidates: Arc::new(fuzzy_match_candidates),
+            fuzzy_match_candidates,
         }));
     }
 
@@ -5278,10 +5281,7 @@ fn render_font_picker(
         .get_value_from_file(file.to_settings(), field.pick)
         .1
         .cloned()
-        .map_or_else(
-            || SharedString::default(),
-            |value| SharedString::from(value.0),
-        );
+        .map_or_else(|| SharedString::default(), |value| value.into_gpui());
 
     let handle = ui::PopoverMenuHandle::default();
     PopoverMenu::new("font-picker")

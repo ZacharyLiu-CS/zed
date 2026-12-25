@@ -23,7 +23,7 @@ use project::{
     search_history::{SearchHistory, SearchHistoryCursor},
 };
 use settings::Settings;
-use std::{ops::Range, rc::Rc, sync::Arc};
+use std::{ops::Range, rc::Rc};
 use theme::Theme;
 use theme_settings::ThemeSettings;
 use ui::{ContextMenu, Divider, PopoverMenu, SplitButton, Tooltip, prelude::*};
@@ -625,12 +625,12 @@ impl ConsoleQueryBarCompletionProvider {
         cx.spawn(async move |_, cx| {
             const LIMIT: usize = 10;
             let matches = fuzzy::match_strings(
-                Arc::new(string_matches),
+                &string_matches,
                 &buffer_text,
                 true,
                 true,
                 LIMIT,
-                Default::default(),
+                &Default::default(),
                 cx.background_executor().clone(),
             )
             .await;

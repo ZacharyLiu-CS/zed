@@ -1,4 +1,7 @@
-use std::{collections::BTreeSet, sync::Arc};
+use std::{
+    collections::BTreeSet,
+    sync::{Arc, atomic::AtomicBool},
+};
 
 use editor::Editor;
 use fuzzy::{StringMatch, StringMatchCandidate, match_strings};
@@ -135,7 +138,7 @@ pub struct LspCommandSelectorDelegate {
     arguments_editor: Entity<Editor>,
     commands: Arc<[AvailableCommand]>,
     execution: Execution,
-    candidates: Arc<Vec<StringMatchCandidate>>,
+    candidates: Arc<[StringMatchCandidate]>,
     matches: Vec<StringMatch>,
     selected_index: usize,
 }
@@ -152,14 +155,14 @@ impl LspCommandSelectorDelegate {
             .iter()
             .enumerate()
             .map(|(index, command)| StringMatchCandidate::new(index, &command.command))
-            .collect();
+            .collect::<Arc<[_]>>();
         Self {
             selector,
             lsp_store,
             arguments_editor,
             commands,
             execution: Execution::Idle,
-            candidates: Arc::new(candidates),
+            candidates,
             matches: Vec::new(),
             selected_index: 0,
         }
@@ -290,16 +293,29 @@ impl PickerDelegate for LspCommandSelectorDelegate {
         let background = cx.background_executor().clone();
         let candidates = self.candidates.clone();
         cx.spawn_in(window, async move |picker, cx| {
-            let matches = match_strings(
-                candidates,
-                &query,
-                false,
-                true,
-                100,
-                Default::default(),
-                background,
-            )
-            .await;
+            let matches = if query.is_empty() {
+                candidates
+                    .iter()
+                    .enumerate()
+                    .map(|(index, candidate)| StringMatch {
+                        candidate_id: index,
+                        string: candidate.string.clone(),
+                        positions: Vec::new(),
+                        score: 0.0,
+                    })
+                    .collect()
+            } else {
+                match_strings(
+                    &candidates,
+                    &query,
+                    false,
+                    true,
+                    100,
+                    &AtomicBool::new(false),
+                    background,
+                )
+                .await
+            };
 
             picker
                 .update_in(cx, |picker, window, cx| {
@@ -1006,15 +1022,11 @@ mod tests {
         .await
     }
 
-    #[ctor::ctor(unsafe)]
-    fn init_logger() {
-        zlog::init_test();
-    }
-
     async fn init_selector_test_with_capabilities(
         cx: &mut TestAppContext,
         capabilities: lsp::ServerCapabilities,
     ) -> SelectorTest {
+        zlog::init_test();
         let app_state = cx.update(|cx| {
             let app_state = AppState::test(cx);
             settings::init(cx);

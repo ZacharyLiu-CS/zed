@@ -1015,12 +1015,12 @@ impl PickerDelegate for ToolchainSelectorDelegate {
                     })
                     .collect::<Vec<_>>();
                 match_strings(
-                    Arc::new(candidates),
+                    &candidates,
                     &query,
                     false,
                     true,
                     100,
-                    Default::default(),
+                    &Default::default(),
                     background,
                 )
                 .await

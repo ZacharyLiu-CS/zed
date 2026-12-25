@@ -225,13 +225,14 @@ impl ColumnFilterDelegate {
                 .collect();
         }
 
+        let cancel_flag = AtomicBool::new(false);
         let mut matches: Vec<StringMatch> = self.foreground.block_on(match_strings(
-            self.string_candidates.clone(),
+            self.string_candidates.as_ref(),
             query,
             false,
             true,
             usize::MAX,
-            Default::default(),
+            &cancel_flag,
             self.background.clone(),
         ));
         matches.sort_by_key(|m| m.candidate_id);
@@ -355,12 +356,12 @@ impl PickerDelegate for ColumnFilterDelegate {
 
         cx.spawn_in(window, async move |this, cx| {
             let mut matches = match_strings(
-                string_candidates,
+                string_candidates.as_ref(),
                 &query,
                 false,
                 true,
                 usize::MAX,
-                cancel,
+                cancel.as_ref(),
                 background,
             )
             .await;

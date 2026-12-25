@@ -1115,15 +1115,13 @@ mod flatpak {
 mod windows {
     use anyhow::Context;
     use release_channel::app_identifier;
-    use util::ResultExt as _;
     use windows::{
         Win32::{
             Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GENERIC_WRITE, GetLastError},
             Storage::FileSystem::{
                 CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_MODE, OPEN_EXISTING, WriteFile,
             },
-            System::{Pipes::GetNamedPipeServerProcessId, Threading::CreateMutexW},
-            UI::WindowsAndMessaging::AllowSetForegroundWindow,
+            System::Threading::CreateMutexW,
         },
         core::HSTRING,
     };
@@ -1177,8 +1175,7 @@ mod windows {
                 cmd.stdin(Stdio::null())
                     .stdout(Stdio::null())
                     .stderr(Stdio::null());
-                let child = cmd.spawn()?;
-                unsafe { AllowSetForegroundWindow(child.id()) }.log_err();
+                cmd.spawn()?;
             } else {
                 unsafe {
                     let pipe = CreateFileW(
@@ -1190,13 +1187,6 @@ mod windows {
                         FILE_FLAGS_AND_ATTRIBUTES::default(),
                         None,
                     )?;
-                    let mut server_process_id = 0;
-                    if GetNamedPipeServerProcessId(pipe, &mut server_process_id)
-                        .log_err()
-                        .is_some()
-                    {
-                        AllowSetForegroundWindow(server_process_id).log_err();
-                    }
                     let message = ipc_url.as_bytes();
                     let mut bytes_written = 0;
                     WriteFile(pipe, Some(message), Some(&mut bytes_written), None)?;

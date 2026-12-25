@@ -25,10 +25,7 @@
 //! [`DefaultState::filtered_servers`] and renders by looking up each
 //! `server_index` / `project_index` against the unchanged source list.
 
-use std::sync::{
-    Arc,
-    atomic::{self, AtomicBool},
-};
+use std::sync::atomic::{self, AtomicBool};
 
 use fuzzy_nucleo::{StringMatch, StringMatchCandidate};
 use gpui::BackgroundExecutor;
@@ -37,7 +34,7 @@ use super::RemoteEntry;
 
 #[derive(Debug)]
 pub(super) struct FilterData {
-    pub(super) candidates: Arc<Vec<StringMatchCandidate>>,
+    pub(super) candidates: Vec<StringMatchCandidate>,
     pub(super) meta: Vec<CandidateMeta>,
     pub(super) server_count: usize,
 }
@@ -107,7 +104,7 @@ impl FilterData {
             }
         }
         Self {
-            candidates: Arc::new(candidates),
+            candidates,
             meta,
             server_count: servers.len(),
         }
@@ -204,7 +201,7 @@ fn build_server_result(
     }
 }
 
-fn match_options() -> fuzzy_nucleo::StringMatchOptions {
+fn match_options() -> fuzzy_nucleo::StringMatchOptions<'static> {
     fuzzy_nucleo::StringMatchOptions {
         length_penalty: fuzzy_nucleo::LengthPenalty::Off,
         ..Default::default()
@@ -221,14 +218,14 @@ pub(super) fn run_sync(data: &FilterData, query: &str) -> Vec<FilteredServer> {
 pub(super) async fn run_async(
     data: &FilterData,
     query: &str,
-    cancel: Arc<AtomicBool>,
+    cancel: &AtomicBool,
     executor: BackgroundExecutor,
 ) -> Option<Vec<FilteredServer>> {
     let matches = fuzzy_nucleo::match_strings_async(
-        data.candidates.clone(),
+        &data.candidates,
         query,
         fuzzy_nucleo::StringMatchOptions {
-            cancel_flag: Some(cancel.clone()),
+            cancel_flag: Some(cancel),
             ..match_options()
         },
         executor,
@@ -485,7 +482,7 @@ mod tests {
         let data = FilterData::build(&build_entries(&[mock("alpha", &[])]));
         let cancel = AtomicBool::new(true);
         let executor = cx.background_executor.clone();
-        let result = run_async(&data, "alpha", Arc::new(cancel), executor).await;
+        let result = run_async(&data, "alpha", &cancel, executor).await;
         assert!(
             result.is_none(),
             "cancel set before run should short-circuit"
@@ -497,7 +494,7 @@ mod tests {
         let data = FilterData::build(&build_entries(&[mock("alpha", &["/home/project"])]));
         let cancel = AtomicBool::new(false);
         let executor = cx.background_executor.clone();
-        let results = run_async(&data, "alpha", Arc::new(cancel), executor)
+        let results = run_async(&data, "alpha", &cancel, executor)
             .await
             .expect("uncancelled run should return results");
         assert_eq!(results.len(), 1);

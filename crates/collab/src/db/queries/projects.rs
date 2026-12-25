@@ -1108,11 +1108,7 @@ impl Database {
         let role_from_room = if let Some(room_id) = project.room_id {
             room_participant::Entity::find()
                 .filter(room_participant::Column::RoomId.eq(room_id))
-                .filter(room_participant::Column::AnsweringConnectionId.eq(connection_id.id as i32))
-                .filter(
-                    room_participant::Column::AnsweringConnectionServerId
-                        .eq(connection_id.owner_id as i32),
-                )
+                .filter(room_participant::Column::AnsweringConnectionId.eq(connection_id.id))
                 .one(tx)
                 .await?
                 .and_then(|participant| participant.role)

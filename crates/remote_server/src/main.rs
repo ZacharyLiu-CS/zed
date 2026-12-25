@@ -21,12 +21,6 @@ struct Cli {
     printenv: bool,
 }
 
-#[cfg(unix)]
-#[ctor::ctor(unsafe)]
-fn capture_inherited_signals() {
-    remote_server::capture_inherited_signals();
-}
-
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
 
@@ -58,15 +52,6 @@ fn main() -> anyhow::Result<()> {
             // The client reads the exit code to determine if the server process has died when trying to reconnect
             // signaling that it needs to try spawning a new server
             std::process::exit(e.to_exit_code());
-        }
-        #[cfg(unix)]
-        if let Err(error) = &res
-            && let Some(exec_error) = error.downcast_ref::<remote_server::ExecuteCommandError>()
-        {
-            std::io::stderr()
-                .write_fmt(format_args!("Error: {error:?}\n"))
-                .ok();
-            std::process::exit(exec_error.to_exit_code());
         }
         res
     } else {

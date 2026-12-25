@@ -466,7 +466,7 @@ async fn test_basic_following(
     // #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     {
         use collab::rpc::RECONNECT_TIMEOUT;
-        use screen_capture::TestScreenCaptureSource;
+        use gpui::TestScreenCaptureSource;
         use workspace::{
             dock::{DockPosition, test::TestPanel},
             item::test::TestItem,
@@ -479,9 +479,9 @@ async fn test_basic_following(
             .update(cx_b, |call, cx| call.set_location(None, cx))
             .await
             .unwrap();
-        cx_b.update(|_, cx| screen_capture::set_test_sources(cx, vec![display]));
+        cx_b.set_screen_capture_sources(vec![display]);
         let source = cx_b
-            .read(|cx| screen_capture::sources(cx))
+            .read(|cx| cx.screen_capture_sources())
             .await
             .unwrap()
             .unwrap()

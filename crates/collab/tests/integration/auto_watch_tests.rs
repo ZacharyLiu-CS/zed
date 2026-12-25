@@ -1,10 +1,9 @@
 use crate::TestServer;
 use call::ActiveCall;
 use client::ChannelId;
-use gpui::{App, BackgroundExecutor, Entity, TestAppContext};
+use gpui::{App, BackgroundExecutor, Entity, TestAppContext, TestScreenCaptureSource};
 use project::Project;
 use rpc::proto::PeerId;
-use screen_capture::TestScreenCaptureSource;
 use workspace::{AutoWatch, SharedScreen, Workspace};
 
 use super::TestClient;
@@ -494,9 +493,9 @@ fn assert_active_item_is_screen_share_for_peer(workspace: &Workspace, peer_id: P
 
 async fn start_screen_share(cx: &mut TestAppContext) {
     let display = TestScreenCaptureSource::new();
-    cx.update(|cx| screen_capture::set_test_sources(cx, vec![display]));
+    cx.set_screen_capture_sources(vec![display]);
     let screen = cx
-        .update(|cx| screen_capture::sources(cx))
+        .update(|cx| cx.screen_capture_sources())
         .await
         .unwrap()
         .unwrap()

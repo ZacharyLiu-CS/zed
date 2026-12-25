@@ -5,8 +5,9 @@ use crate::{
 };
 use anyhow::Result;
 use collections::HashMap;
-use gpui::{AsyncApp, DevicePixels, size};
-use screen_capture::{ScreenCaptureSource, ScreenCaptureStream, SourceMetadata};
+use gpui::{
+    AsyncApp, DevicePixels, ScreenCaptureSource, ScreenCaptureStream, SourceMetadata, size,
+};
 use std::sync::{Arc, atomic::AtomicU64};
 
 #[derive(Clone, Debug)]

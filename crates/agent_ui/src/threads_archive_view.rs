@@ -1361,10 +1361,9 @@ impl PickerDelegate for ProjectPickerDelegate {
                 .enumerate()
                 .filter(|(_, workspace)| self.is_sibling_workspace(workspace.workspace_id)),
         );
-        let has_sibling_candidates = !sibling_candidates.is_empty();
 
         let (sibling_matches, sibling_folder_positions) = gpui::block_on(match_siblings(
-            Arc::new(sibling_candidates),
+            &sibling_candidates,
             query,
             smart_case,
             cx.background_executor().clone(),
@@ -1387,14 +1386,13 @@ impl PickerDelegate for ProjectPickerDelegate {
             })
             .collect();
 
-        let has_recent_candidates = !recent_candidates.is_empty();
         let mut recent_matches = gpui::block_on(fuzzy::match_strings(
-            Arc::new(recent_candidates),
+            &recent_candidates,
             query,
             smart_case,
             true,
             100,
-            Default::default(),
+            &Default::default(),
             cx.background_executor().clone(),
         ));
 
@@ -1408,7 +1406,7 @@ impl PickerDelegate for ProjectPickerDelegate {
         let mut entries = Vec::new();
 
         let has_siblings_to_show = if is_empty_query {
-            has_sibling_candidates
+            !sibling_candidates.is_empty()
         } else {
             !sibling_matches.is_empty()
         };
@@ -1435,7 +1433,7 @@ impl PickerDelegate for ProjectPickerDelegate {
         }
 
         let has_recent_to_show = if is_empty_query {
-            has_recent_candidates
+            !recent_candidates.is_empty()
         } else {
             !recent_matches.is_empty()
         };
@@ -1686,20 +1684,19 @@ fn sibling_candidates<'a>(
 }
 
 async fn match_siblings(
-    candidates: Arc<Vec<StringMatchCandidate>>,
+    candidates: &[StringMatchCandidate],
     query: &str,
     smart_case: bool,
     executor: gpui::BackgroundExecutor,
 ) -> (Vec<StringMatch>, HashMap<usize, Vec<usize>>) {
-    let max_results = candidates.len();
     sibling_rows(
         fuzzy::match_strings(
             candidates,
             query,
             smart_case,
             true,
-            max_results,
-            Default::default(),
+            candidates.len(),
+            &Default::default(),
             executor,
         )
         .await,
@@ -1963,12 +1960,12 @@ mod tests {
             ),
             workspace(2, path!("/work/zendesk-data"), path!("/work/zendesk-data")),
         ];
-        let candidates = Arc::new(sibling_candidates(workspaces.iter().enumerate()));
+        let candidates = sibling_candidates(workspaces.iter().enumerate());
 
         let mut matched_fields = Vec::new();
         for query in ["zed", "fix", "data", "missing"] {
             let (rows, folder_positions) =
-                match_siblings(candidates.clone(), query, false, cx.executor()).await;
+                match_siblings(&candidates, query, false, cx.executor()).await;
             matched_fields.push(
                 rows.into_iter()
                     .map(|row| {
@@ -2020,7 +2017,7 @@ mod tests {
                 })
                 .collect::<Vec<_>>();
             let (rows, folder_positions) = match_siblings(
-                Arc::new(sibling_candidates(workspaces.iter().enumerate())),
+                &sibling_candidates(workspaces.iter().enumerate()),
                 "p",
                 false,
                 cx.executor(),

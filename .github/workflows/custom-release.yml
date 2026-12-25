@@ -60,7 +60,10 @@ jobs:
           if [[ -n "$INPUT_TARGET_TAG" ]]; then
             TARGET_TAG="$INPUT_TARGET_TAG"
           else
-            TARGET_TAG="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)"
+            # Official Zed publishes the stable git tag before the GitHub Release
+            # and remote-server assets exist. Custom builds download the official
+            # remote server for the app version, so only follow a published release.
+            TARGET_TAG="$(gh release view --repo zed-industries/zed --json tagName --jq '.tagName')"
           fi
 
           if [[ -z "$TARGET_TAG" ]]; then

@@ -1,4 +1,4 @@
-use gpui::{Action, Entity, Menu, MenuItem, Subscription, actions};
+use gpui::{Action, Entity, OwnedMenu, OwnedMenuItem, Subscription, actions};
 use project::DisableAiSettings;
 use settings::{Settings, SettingsStore};
 use workspace::AccessibleMode;
@@ -40,7 +40,7 @@ pub enum ActivateDirection {
 
 #[derive(Clone)]
 struct MenuEntry {
-    menu: Menu,
+    menu: OwnedMenu,
     handle: PopoverMenuHandle<ContextMenu>,
 }
 
@@ -79,7 +79,7 @@ impl ApplicationMenu {
         }
     }
 
-    fn build_entries(menus: Vec<Menu>) -> SmallVec<[MenuEntry; 8]> {
+    fn build_entries(menus: Vec<OwnedMenu>) -> SmallVec<[MenuEntry; 8]> {
         menus
             .into_iter()
             .map(|menu| MenuEntry {
@@ -89,22 +89,22 @@ impl ApplicationMenu {
             .collect()
     }
 
-    fn sanitize_menu_items(items: Vec<MenuItem>) -> Vec<MenuItem> {
+    fn sanitize_menu_items(items: Vec<OwnedMenuItem>) -> Vec<OwnedMenuItem> {
         let mut cleaned = Vec::new();
         let mut last_was_separator = false;
 
         for item in items {
             match item {
-                MenuItem::Separator => {
+                OwnedMenuItem::Separator => {
                     if !last_was_separator {
                         cleaned.push(item);
                         last_was_separator = true;
                     }
                 }
-                MenuItem::Submenu(submenu) => {
+                OwnedMenuItem::Submenu(submenu) => {
                     // Skip empty submenus
                     if !submenu.items.is_empty() {
-                        cleaned.push(MenuItem::Submenu(submenu));
+                        cleaned.push(OwnedMenuItem::Submenu(submenu));
                         last_was_separator = false;
                     }
                 }
@@ -116,7 +116,7 @@ impl ApplicationMenu {
         }
 
         // Remove trailing separator
-        if let Some(MenuItem::Separator) = cleaned.last() {
+        if let Some(OwnedMenuItem::Separator) = cleaned.last() {
             cleaned.pop();
         }
 
@@ -136,21 +136,21 @@ impl ApplicationMenu {
             sanitized_items
                 .into_iter()
                 .fold(menu, |menu, item| match item {
-                    MenuItem::Separator => menu.separator(),
-                    MenuItem::Action {
+                    OwnedMenuItem::Separator => menu.separator(),
+                    OwnedMenuItem::Action {
                         name,
                         action,
                         checked,
                         disabled,
                         ..
                     } => menu.action_checked_with_disabled(name, action, checked, disabled),
-                    MenuItem::Submenu(submenu) => {
+                    OwnedMenuItem::Submenu(submenu) => {
                         submenu
                             .items
                             .into_iter()
                             .fold(menu, |menu, item| match item {
-                                MenuItem::Separator => menu.separator(),
-                                MenuItem::Action {
+                                OwnedMenuItem::Separator => menu.separator(),
+                                OwnedMenuItem::Action {
                                     name,
                                     action,
                                     checked,
@@ -158,14 +158,14 @@ impl ApplicationMenu {
                                     ..
                                 } => menu
                                     .action_checked_with_disabled(name, action, checked, disabled),
-                                MenuItem::Submenu(_) => menu,
-                                MenuItem::SystemMenu(_) => {
+                                OwnedMenuItem::Submenu(_) => menu,
+                                OwnedMenuItem::SystemMenu(_) => {
                                     // A system menu doesn't make sense in this context, so ignore it
                                     menu
                                 }
                             })
                     }
-                    MenuItem::SystemMenu(_) => {
+                    OwnedMenuItem::SystemMenu(_) => {
                         // A system menu doesn't make sense in this context, so ignore it
                         menu
                     }
@@ -375,7 +375,7 @@ impl Render for ApplicationMenu {
 
 #[cfg(test)]
 mod tests {
-    use gpui::{Action, Menu, MenuItem, TestAppContext, UpdateGlobal};
+    use gpui::{Action, Menu, MenuItem, OwnedMenu, OwnedMenuItem, TestAppContext, UpdateGlobal};
     use project::DisableAiSettings;
     use settings::{Settings, SettingsStore};
 
@@ -390,12 +390,12 @@ mod tests {
         });
     }
 
-    fn owned_menu(name: &str, item_name: &str) -> Menu {
-        Menu {
-            name: name.to_string().into(),
+    fn owned_menu(name: &str, item_name: &str) -> OwnedMenu {
+        OwnedMenu {
+            name: name.into(),
             disabled: false,
-            items: vec![MenuItem::Action {
-                name: item_name.to_string().into(),
+            items: vec![OwnedMenuItem::Action {
+                name: item_name.to_string(),
                 action: OpenApplicationMenu(String::new()).boxed_clone(),
                 os_action: None,
                 checked: false,
@@ -407,11 +407,9 @@ mod tests {
     fn has_item(entries: &[MenuEntry], menu_name: &str, item_name: &str) -> bool {
         entries.iter().any(|entry| {
             entry.menu.name == menu_name
-                && entry
-                    .menu
-                    .items
-                    .iter()
-                    .any(|item| matches!(item, MenuItem::Action { name, .. } if name == item_name))
+                && entry.menu.items.iter().any(
+                    |item| matches!(item, OwnedMenuItem::Action { name, .. } if name == item_name),
+                )
         })
     }
 

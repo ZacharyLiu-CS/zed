@@ -43,27 +43,7 @@ pub struct SearchInputs {
     files_to_include: PathMatcher,
     files_to_exclude: PathMatcher,
     match_full_paths: bool,
-    scope: SearchScope,
-}
-
-#[derive(Clone, Debug)]
-pub enum SearchScope {
-    Project {
-        /// Skip paths the worktree scan identified as symlinks below the project roots.
-        skip_symlinks: bool,
-    },
-    OpenBuffers(Vec<Entity<Buffer>>),
-}
-
-impl From<Option<Vec<Entity<Buffer>>>> for SearchScope {
-    fn from(buffers: Option<Vec<Entity<Buffer>>>) -> Self {
-        match buffers {
-            Some(buffers) => Self::OpenBuffers(buffers),
-            None => Self::Project {
-                skip_symlinks: false,
-            },
-        }
-    }
+    buffers: Option<Vec<Entity<Buffer>>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,11 +68,8 @@ impl SearchInputs {
     pub fn files_to_exclude(&self) -> &PathMatcher {
         &self.files_to_exclude
     }
-    pub fn buffers(&self) -> Option<&Vec<Entity<Buffer>>> {
-        match &self.scope {
-            SearchScope::OpenBuffers(buffers) => Some(buffers),
-            SearchScope::Project { .. } => None,
-        }
+    pub fn buffers(&self) -> &Option<Vec<Entity<Buffer>>> {
+        &self.buffers
     }
 }
 #[derive(Clone, Debug)]
@@ -139,7 +116,7 @@ impl SearchQuery {
         files_to_include: PathMatcher,
         files_to_exclude: PathMatcher,
         match_full_paths: bool,
-        scope: impl Into<SearchScope>,
+        buffers: Option<Vec<Entity<Buffer>>>,
     ) -> Result<Self> {
         let mut query = query.to_string();
         text::LineEnding::normalize(&mut query);
@@ -155,7 +132,7 @@ impl SearchQuery {
                 files_to_include,
                 files_to_exclude,
                 match_full_paths,
-                scope,
+                buffers,
             );
         }
         let search = AhoCorasickBuilder::new()
@@ -166,7 +143,7 @@ impl SearchQuery {
             files_to_exclude,
             files_to_include,
             match_full_paths,
-            scope: scope.into(),
+            buffers,
         };
         Ok(Self::Text {
             search,
@@ -192,7 +169,7 @@ impl SearchQuery {
         files_to_include: PathMatcher,
         files_to_exclude: PathMatcher,
         match_full_paths: bool,
-        scope: impl Into<SearchScope>,
+        buffers: Option<Vec<Entity<Buffer>>>,
     ) -> Result<Self> {
         let query = query.to_string();
         let inner = SearchInputs {
@@ -200,7 +177,7 @@ impl SearchQuery {
             files_to_include,
             files_to_exclude,
             match_full_paths,
-            scope: scope.into(),
+            buffers,
         };
         Self::build_regex(
             query,
@@ -226,7 +203,7 @@ impl SearchQuery {
         files_to_include: PathMatcher,
         files_to_exclude: PathMatcher,
         match_full_paths: bool,
-        scope: impl Into<SearchScope>,
+        buffers: Option<Vec<Entity<Buffer>>>,
     ) -> Result<Self> {
         let mut query = query.to_string();
         text::LineEnding::normalize(&mut query);
@@ -235,7 +212,7 @@ impl SearchQuery {
             files_to_include,
             files_to_exclude,
             match_full_paths,
-            scope: scope.into(),
+            buffers,
         };
         Self::build_regex(
             regex::escape(&query),
@@ -362,9 +339,6 @@ impl SearchQuery {
             message.files_to_exclude
         };
 
-        let scope = SearchScope::Project {
-            skip_symlinks: message.skip_symlinks,
-        };
         if message.regex {
             Self::regex(
                 message.query,
@@ -375,7 +349,7 @@ impl SearchQuery {
                 PathMatcher::new(files_to_include, path_style)?,
                 PathMatcher::new(files_to_exclude, path_style)?,
                 message.match_full_paths,
-                scope,
+                None, // search opened only don't need search remote
             )
         } else {
             Self::text(
@@ -386,7 +360,7 @@ impl SearchQuery {
                 PathMatcher::new(files_to_include, path_style)?,
                 PathMatcher::new(files_to_exclude, path_style)?,
                 message.match_full_paths,
-                scope,
+                None, // search opened only don't need search remote
             )
         }
     }
@@ -422,7 +396,6 @@ impl SearchQuery {
             files_to_include: files_to_include.clone().map(ToOwned::to_owned).collect(),
             files_to_exclude: files_to_exclude.clone().map(ToOwned::to_owned).collect(),
             match_full_paths: self.match_full_paths(),
-            skip_symlinks: self.skip_symlinks(),
             // Populate legacy fields for backwards compatibility
             files_to_include_legacy: files_to_include.join(","),
             files_to_exclude_legacy: files_to_exclude.join(","),
@@ -664,18 +637,11 @@ impl SearchQuery {
     }
 
     pub fn buffers(&self) -> Option<&Vec<Entity<Buffer>>> {
-        self.as_inner().buffers()
+        self.as_inner().buffers.as_ref()
     }
 
     pub fn is_opened_only(&self) -> bool {
-        self.buffers().is_some()
-    }
-
-    pub fn skip_symlinks(&self) -> bool {
-        match self.as_inner().scope {
-            SearchScope::Project { skip_symlinks } => skip_symlinks,
-            SearchScope::OpenBuffers(_) => false,
-        }
+        self.as_inner().buffers.is_some()
     }
 
     pub fn filters_path(&self) -> bool {

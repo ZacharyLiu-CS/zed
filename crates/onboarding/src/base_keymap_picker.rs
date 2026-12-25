@@ -74,7 +74,6 @@ impl Render for BaseKeymapSelector {
 
 pub struct BaseKeymapSelectorDelegate {
     selector: WeakEntity<BaseKeymapSelector>,
-    candidates: Arc<Vec<StringMatchCandidate>>,
     matches: Vec<StringMatch>,
     selected_index: usize,
     fs: Arc<dyn Fs>,
@@ -91,15 +90,8 @@ impl BaseKeymapSelectorDelegate {
             .iter()
             .position(|(_, value)| value == base)
             .unwrap_or(0);
-        let candidates = Arc::new(
-            BaseKeymap::names()
-                .enumerate()
-                .map(|(id, name)| StringMatchCandidate::new(id, name))
-                .collect(),
-        );
         Self {
             selector,
-            candidates,
             matches: Vec::new(),
             selected_index,
             fs,
@@ -142,19 +134,35 @@ impl PickerDelegate for BaseKeymapSelectorDelegate {
         cx: &mut Context<Picker<BaseKeymapSelectorDelegate>>,
     ) -> Task<()> {
         let background = cx.background_executor().clone();
-        let candidates = self.candidates.clone();
+        let candidates = BaseKeymap::names()
+            .enumerate()
+            .map(|(id, name)| StringMatchCandidate::new(id, name))
+            .collect::<Vec<_>>();
 
         cx.spawn_in(window, async move |this, cx| {
-            let matches = match_strings(
-                candidates,
-                &query,
-                false,
-                true,
-                100,
-                Default::default(),
-                background,
-            )
-            .await;
+            let matches = if query.is_empty() {
+                candidates
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, candidate)| StringMatch {
+                        candidate_id: index,
+                        string: candidate.string,
+                        positions: Vec::new(),
+                        score: 0.0,
+                    })
+                    .collect()
+            } else {
+                match_strings(
+                    &candidates,
+                    &query,
+                    false,
+                    true,
+                    100,
+                    &Default::default(),
+                    background,
+                )
+                .await
+            };
 
             this.update(cx, |this, _| {
                 this.delegate.matches = matches;

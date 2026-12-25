@@ -17,7 +17,3 @@ gpui.workspace = true
 gpui_util.workspace = true
 path.workspace = true
 log.workspace = true
-
-[dev-dependencies]
-gpui = { workspace = true, features = ["test-support"] }
-path = { workspace = true, features = ["test-support"] }

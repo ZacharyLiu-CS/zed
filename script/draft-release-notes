@@ -4,13 +4,21 @@ const { execFileSync } = require("child_process");
 const { parseArgs } = require("util");
 const { releaseNotesSection, releaseNotesEntries } = require("./lib/release-notes");
 
-const USAGE = "Usage: draft-release-notes <version> {stable|preview}";
+const GPUI_PREFIX_PATTERN = /^- \[GPUI\]\s*/i;
+
+const USAGE = [
+  "Usage: draft-release-notes <version> {stable|preview} [--gpui]",
+  "",
+  "By default, release notes entries prefixed with `- [GPUI]` are excluded.",
+  "With --gpui, only those entries are included, with the prefix removed.",
+].join("\n");
 
 function parseArguments() {
-  let positionals;
+  let values, positionals;
   try {
-    ({ positionals } = parseArgs({
+    ({ values, positionals } = parseArgs({
       allowPositionals: true,
+      options: { gpui: { type: "boolean", default: false } },
     }));
   } catch (e) {
     return { error: e.message };
@@ -30,11 +38,11 @@ function parseArguments() {
     return { error: `Invalid channel "${channel}", expected "stable" or "preview"` };
   }
 
-  return { version, channel, parts };
+  return { version, channel, parts, gpui: values.gpui };
 }
 
 function main() {
-  let { error, version, channel, parts } = parseArguments();
+  let { error, version, channel, parts, gpui } = parseArguments();
   if (error) {
     console.error(error);
     console.error("");
@@ -84,7 +92,8 @@ function main() {
 
   for (const commit of newCommits) {
     let link = "https://github.com/zed-industries/zed/pull/" + commit.pr;
-    let notes = commit.releaseNotes;
+    let filteredNotes = filterReleaseNotes(commit.releaseNotes, gpui);
+    let notes = filteredNotes;
     if (commit.pr == "") {
       link = "https://github.com/zed-industries/zed/commits/" + commit.hash;
     } else if (!notes.includes("zed-industries/zed/issues")) {
@@ -93,7 +102,7 @@ function main() {
 
     if (commit.releaseNotes == "") {
       missing.push("- MISSING " + commit.firstLine + " " + link);
-    } else if (commit.releaseNotes.startsWith("- N/A")) {
+    } else if (filteredNotes == "" || filteredNotes.startsWith("- N/A")) {
       skipped.push("- N/A " + commit.firstLine + " " + link);
     } else {
       releaseNotes.push(notes);
@@ -106,6 +115,16 @@ function main() {
   } else {
     console.log(releaseNotes.join("\n") + "\n");
   }
+}
+
+// Entries prefixed with `- [GPUI]` describe changes for GPUI users. They are kept
+// (with the prefix removed) only when drafting GPUI release notes, and dropped otherwise.
+function filterReleaseNotes(releaseNotes, gpui) {
+  return releaseNotes
+    .split("\n")
+    .filter((line) => GPUI_PREFIX_PATTERN.test(line) == gpui)
+    .map((line) => (gpui ? line.replace(GPUI_PREFIX_PATTERN, "- ") : line))
+    .join("\n");
 }
 
 function getCommits(oldTag, newTag) {

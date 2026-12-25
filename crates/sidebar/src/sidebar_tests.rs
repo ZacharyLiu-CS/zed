@@ -7319,16 +7319,7 @@ async fn test_unopened_thread_title_sync_preserves_newer_edits_and_local_fallbac
     save_named_thread_metadata("saved/external", "Original", &project, cx).await;
     let connection = StubAgentConnection::new();
     let store = cx.update(|_, cx| ThreadMetadataStore::global(cx));
-    cx.update(|_, cx| {
-        cx.update_flags(false, vec![]);
-        feature_flags::FeatureFlagsSettings::override_global(
-            feature_flags::FeatureFlagsSettings {
-                overrides: [("acp-beta".into(), "off".into())].into_iter().collect(),
-            },
-            cx,
-        );
-        assert!(!cx.has_flag::<feature_flags::AcpBetaFeatureFlag>());
-    });
+    cx.update(|_, cx| cx.update_flags(false, vec!["acp-beta".into()]));
     let thread_id = store.update(cx, |store, cx| {
         let mut metadata = store
             .entry_by_session(&session_id)

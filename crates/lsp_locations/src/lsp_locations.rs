@@ -486,7 +486,7 @@ struct LspLocationsDelegate {
     editor: WeakEntity<Editor>,
     origin: Option<NavigationEntry>,
     all_matches: Vec<LocationMatch>,
-    candidates: Arc<Vec<StringMatchCandidate>>,
+    candidates: Arc<[StringMatchCandidate]>,
     matches: Vec<usize>,
     entries: Vec<Entry>,
     selected_index: usize,
@@ -524,7 +524,7 @@ impl LspLocationsDelegate {
             editor,
             origin,
             all_matches,
-            candidates: Arc::new(candidates),
+            candidates,
             matches,
             entries: Vec::new(),
             selected_index: 0,
@@ -729,14 +729,13 @@ impl PickerDelegate for LspLocationsDelegate {
             let matches = if query.is_empty() {
                 (0..candidates.len()).collect()
             } else {
-                let max_results = candidates.len();
                 let string_matches = fuzzy::match_strings(
-                    candidates,
+                    &candidates,
                     &query,
                     false,
                     true,
-                    max_results,
-                    Default::default(),
+                    candidates.len(),
+                    &Default::default(),
                     cx.background_executor().clone(),
                 )
                 .await;

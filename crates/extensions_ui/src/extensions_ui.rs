@@ -564,14 +564,13 @@ impl ExtensionsPage {
                                 StringMatchCandidate::new(index, &extension.manifest.name)
                             })
                             .collect::<Vec<_>>();
-                        let max_results = match_candidates.len();
                         let matches = match_strings(
-                            Arc::new(match_candidates),
+                            &match_candidates,
                             search,
                             false,
                             true,
-                            max_results,
-                            Default::default(),
+                            match_candidates.len(),
+                            &Default::default(),
                             cx.background_executor().clone(),
                         )
                         .await;
@@ -1308,31 +1307,25 @@ impl ExtensionsPage {
 
 struct DevExtensionRebuildPickerDelegate {
     entries: Vec<Arc<ExtensionManifest>>,
-    candidates: Arc<Vec<StringMatchCandidate>>,
     matches: Vec<StringMatch>,
     selected_index: usize,
 }
 
 impl DevExtensionRebuildPickerDelegate {
     fn new(manifests: Vec<Arc<ExtensionManifest>>) -> Self {
-        let candidates = manifests
+        let matches = manifests
             .iter()
             .enumerate()
-            .map(|(index, manifest)| StringMatchCandidate::new(index, &manifest.name))
-            .collect::<Vec<_>>();
-        let matches = candidates
-            .iter()
-            .map(|candidate| StringMatch {
-                candidate_id: candidate.id,
+            .map(|(ix, manifest)| StringMatch {
+                candidate_id: ix,
                 score: 0.0,
                 positions: Vec::new(),
-                string: candidate.string.clone(),
+                string: manifest.name.clone(),
             })
             .collect();
 
         Self {
             entries: manifests,
-            candidates: Arc::new(candidates),
             matches,
             selected_index: 0,
         }
@@ -1379,19 +1372,37 @@ impl PickerDelegate for DevExtensionRebuildPickerDelegate {
         cx: &mut Context<Picker<Self>>,
     ) -> Task<()> {
         let background = cx.background_executor().clone();
-        let candidates = self.candidates.clone();
+        let candidates = self
+            .entries
+            .iter()
+            .enumerate()
+            .map(|(ix, manifest)| StringMatchCandidate::new(ix, manifest.name.as_ref()))
+            .collect::<Vec<_>>();
 
         cx.spawn_in(window, async move |this, cx| {
-            let matches = match_strings(
-                candidates,
-                &query,
-                false,
-                true,
-                100,
-                Default::default(),
-                background,
-            )
-            .await;
+            let matches = if query.is_empty() {
+                candidates
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, candidate)| StringMatch {
+                        candidate_id: index,
+                        string: candidate.string,
+                        positions: Vec::new(),
+                        score: 0.0,
+                    })
+                    .collect()
+            } else {
+                match_strings(
+                    &candidates,
+                    &query,
+                    false,
+                    true,
+                    100,
+                    &Default::default(),
+                    background,
+                )
+                .await
+            };
 
             this.update(cx, |this, _cx| {
                 this.delegate.matches = matches;

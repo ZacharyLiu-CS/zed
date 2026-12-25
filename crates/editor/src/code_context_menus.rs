@@ -255,7 +255,7 @@ pub struct CompletionsMenu {
     pub buffer: Entity<Buffer>,
     pub completions: Rc<RefCell<Box<[Completion]>>>,
     /// String match candidate for each completion, grouped by `match_start`.
-    match_candidates: Arc<[(Option<text::Anchor>, Arc<Vec<StringMatchCandidate>>)]>,
+    match_candidates: Arc<[(Option<text::Anchor>, Vec<StringMatchCandidate>)]>,
     preselected_candidates: Arc<HashSet<usize>>,
     label_match_state: LabelMatchState,
     /// Entries displayed in the menu, which is a filtered and sorted subset of `match_candidates`.
@@ -376,7 +376,6 @@ impl CompletionsMenu {
             .map(|(id, completion)| StringMatchCandidate::new(id, completion.filter_text()))
             .into_group_map_by(|candidate| completions[candidate.id].match_start)
             .into_iter()
-            .map(|(start, candidates)| (start, Arc::new(candidates)))
             .collect();
         let preselected_candidates = Arc::new(
             completions
@@ -456,13 +455,11 @@ impl CompletionsMenu {
 
         let match_candidates = Arc::new([(
             None,
-            Arc::new(
-                choices
-                    .iter()
-                    .enumerate()
-                    .map(|(id, completion)| StringMatchCandidate::new(id, completion))
-                    .collect(),
-            ),
+            choices
+                .iter()
+                .enumerate()
+                .map(|(id, completion)| StringMatchCandidate::new(id, completion))
+                .collect(),
         )]);
         let label_match_state = LabelMatchState::new(&completions);
         let entries = choices
@@ -1423,12 +1420,12 @@ impl CompletionsMenu {
                 };
                 let smart_case = query.chars().any(|character| character.is_uppercase());
                 let mut filter_matches = fuzzy::match_strings(
-                    match_candidates.clone(),
+                    match_candidates,
                     query,
                     smart_case,
                     false,
                     MAX_FILTER_MATCHES,
-                    cancel_filter.clone(),
+                    &cancel_filter,
                     background_executor.clone(),
                 )
                 .await;
@@ -1445,14 +1442,16 @@ impl CompletionsMenu {
                                 && !kept_candidates.contains(&candidate.id)
                         })
                         .collect_vec();
-                    let recovered_matches = fuzzy::match_strings_sync(
+                    let recovered_matches = fuzzy::match_strings(
                         &dropped_preselected_candidates,
                         query,
                         smart_case,
                         false,
                         dropped_preselected_candidates.len(),
                         &cancel_filter,
-                    );
+                        background_executor.clone(),
+                    )
+                    .await;
                     recovered_candidates.extend(
                         recovered_matches
                             .iter()
@@ -1482,14 +1481,16 @@ impl CompletionsMenu {
                     filter_match_results.extend(filter_matches);
                     continue;
                 }
-                let label_matches = fuzzy::match_strings_sync(
+                let label_matches = fuzzy::match_strings(
                     &matching_label_candidates,
                     query,
                     smart_case,
                     false,
                     matching_label_candidates.len(),
                     &cancel_filter,
-                );
+                    background_executor.clone(),
+                )
+                .await;
                 for label_match in label_matches {
                     let candidate_id = label_match.candidate_id;
                     label_match_results[candidate_id] = Some(label_match);

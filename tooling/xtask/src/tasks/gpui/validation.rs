@@ -16,7 +16,6 @@ use crate::tasks::gpui::publish_plan::PublishPlanEntry;
 const RULES: &[&dyn Rule] = &[
     &apache_licensed::ApacheLicensed,
     &unique_publish_names::UniquePublishNames,
-    &PackageDescriptions,
     &ZedOwnedRepositories,
 ];
 
@@ -46,32 +45,6 @@ pub fn validate(
         .packages(DependencyDirection::Forward)
         .collect();
     validate_with(RULES, plan, &dependencies)
-}
-
-struct PackageDescriptions;
-
-impl Rule for PackageDescriptions {
-    fn name(&self) -> &'static str {
-        "crate descriptions"
-    }
-
-    fn check(&self, plan: &[PublishPlanEntry<'_>], _: &[PackageMetadata<'_>]) -> Vec<Violation> {
-        plan.iter()
-            .filter(|entry| {
-                entry
-                    .package
-                    .description()
-                    .is_none_or(|description| description.trim().is_empty())
-            })
-            .map(|entry| {
-                format!(
-                    "{} requires a non-empty package description for crates.io",
-                    entry.package.name()
-                )
-                .into()
-            })
-            .collect()
-    }
 }
 
 struct ZedOwnedRepositories;

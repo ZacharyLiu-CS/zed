@@ -7,7 +7,7 @@ use gpui::{
 use picker::{Picker, PickerDelegate};
 use settings::{Settings as _, SettingsStore, update_settings_file};
 use std::sync::Arc;
-use theme::{Appearance, SystemAppearance, ThemeRegistry};
+use theme::{Appearance, SystemAppearance, ThemeMeta, ThemeRegistry};
 use theme_settings::{IconThemeName, IconThemeSelection, ThemeSettings};
 use ui::{ListItem, ListItemSpacing, prelude::*, v_flex};
 use util::ResultExt;
@@ -88,7 +88,7 @@ impl Render for IconThemeSelector {
 
 pub(crate) struct IconThemeSelectorDelegate {
     fs: Arc<dyn Fs>,
-    candidates: Arc<Vec<StringMatchCandidate>>,
+    themes: Vec<ThemeMeta>,
     matches: Vec<StringMatch>,
     original_theme: IconThemeName,
     compare_button_held: bool,
@@ -131,25 +131,18 @@ impl IconThemeSelectorDelegate {
                 .cmp(&b.appearance.is_light())
                 .then(a.name.cmp(&b.name))
         });
-        let candidates = Arc::new(
-            themes
-                .iter()
-                .enumerate()
-                .map(|(id, meta)| StringMatchCandidate::new(id, &meta.name))
-                .collect::<Vec<_>>(),
-        );
-        let matches = candidates
+        let matches = themes
             .iter()
-            .map(|candidate| StringMatch {
+            .map(|meta| StringMatch {
                 candidate_id: 0,
                 score: 0.0,
                 positions: Default::default(),
-                string: candidate.string.clone(),
+                string: meta.name.to_string(),
             })
             .collect();
         let mut this = Self {
             fs,
-            candidates,
+            themes,
             matches,
             original_theme: original_theme.clone(),
             compare_button_held: false,
@@ -330,19 +323,37 @@ impl PickerDelegate for IconThemeSelectorDelegate {
         cx: &mut Context<Picker<IconThemeSelectorDelegate>>,
     ) -> gpui::Task<()> {
         let background = cx.background_executor().clone();
-        let candidates = self.candidates.clone();
+        let candidates = self
+            .themes
+            .iter()
+            .enumerate()
+            .map(|(id, meta)| StringMatchCandidate::new(id, &meta.name))
+            .collect::<Vec<_>>();
 
         cx.spawn_in(window, async move |this, cx| {
-            let matches = match_strings(
-                candidates,
-                &query,
-                false,
-                true,
-                100,
-                Default::default(),
-                background,
-            )
-            .await;
+            let matches = if query.is_empty() {
+                candidates
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, candidate)| StringMatch {
+                        candidate_id: index,
+                        string: candidate.string,
+                        positions: Vec::new(),
+                        score: 0.0,
+                    })
+                    .collect()
+            } else {
+                match_strings(
+                    &candidates,
+                    &query,
+                    false,
+                    true,
+                    100,
+                    &Default::default(),
+                    background,
+                )
+                .await
+            };
 
             this.update(cx, |this, cx| {
                 this.delegate.matches = matches;

@@ -1,12 +1,7 @@
-use std::{
-    collections::{BTreeMap, HashMap},
-    fmt::Display,
-    path::Path,
-};
+use std::{collections::HashMap, fmt::Display, path::Path, sync::Arc};
 
 use crate::{command_json::CommandRunner, devcontainer_api::DevContainerError};
 use anyhow::Context as _;
-use futures::future::join_all;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json_lenient::Value;
 use util::command::Command;
@@ -220,45 +215,19 @@ pub(crate) struct ContainerBuild {
 }
 
 #[derive(Clone, Debug, Serialize, Eq, PartialEq)]
-enum LifecycleScriptInternal {
-    Shell(String),
-    Exec(Vec<String>),
+struct LifecycleScriptInternal {
+    command: Option<String>,
+    args: Vec<String>,
 }
 
 impl LifecycleScriptInternal {
-    fn command(&self) -> Option<Command> {
-        match self {
-            Self::Shell(script) => {
-                let mut command = Command::new("/bin/sh");
-                command.arg("-c").arg(script);
-                Some(command)
-            }
-            Self::Exec(args) => {
-                let (program, args) = args.split_first()?;
-                let mut command = Command::new(program);
-                command.args(args);
-                Some(command)
-            }
+    fn from_args(args: Vec<String>) -> Self {
+        let command = args.get(0).map(|a| a.to_string());
+        let remaining = args.iter().skip(1).map(|a| a.to_string()).collect();
+        Self {
+            command,
+            args: remaining,
         }
-    }
-
-    #[cfg(not(target_os = "windows"))]
-    fn host_command(&self) -> Option<Command> {
-        self.command()
-    }
-
-    #[cfg(target_os = "windows")]
-    fn host_command(&self) -> Option<Command> {
-        let Self::Shell(script) = self else {
-            return self.command();
-        };
-
-        let mut command =
-            Command::new(std::env::var_os("ComSpec").unwrap_or_else(|| "cmd.exe".into()));
-        for arg in util::shell::ShellKind::Cmd.args_for_shell(false, script.clone()) {
-            command.raw_arg(arg);
-        }
-        Some(command)
     }
 }
 
@@ -450,78 +419,69 @@ impl<'de> Deserialize<'de> for ZedCustomizationsWrapper {
 }
 
 impl LifecycleScript {
-    fn from_map(scripts: HashMap<String, LifecycleScriptInternal>) -> Self {
-        Self { scripts }
+    fn from_map(args: HashMap<String, Vec<String>>) -> Self {
+        Self {
+            scripts: args
+                .into_iter()
+                .map(|(k, v)| (k, LifecycleScriptInternal::from_args(v)))
+                .collect(),
+        }
+    }
+    fn shell_command(script: &str) -> Vec<String> {
+        vec!["/bin/sh".to_string(), "-c".to_string(), script.to_string()]
     }
     fn from_str(args: &str) -> Self {
-        Self::from_map(HashMap::from([(
-            "default".to_string(),
-            LifecycleScriptInternal::Shell(args.to_string()),
-        )]))
+        Self::from_args(Self::shell_command(args))
     }
     fn from_args(args: Vec<String>) -> Self {
-        Self::from_map(HashMap::from([(
-            "default".to_string(),
-            LifecycleScriptInternal::Exec(args),
-        )]))
+        Self::from_map(HashMap::from([("default".to_string(), args)]))
     }
     pub fn script_commands(&self) -> HashMap<String, Command> {
-        self.commands(LifecycleScriptInternal::command).collect()
-    }
-
-    fn host_script_commands(&self) -> BTreeMap<String, Command> {
-        self.commands(LifecycleScriptInternal::host_command)
+        self.scripts
+            .iter()
+            .filter_map(|(k, v)| {
+                if let Some(inner_command) = &v.command {
+                    let mut command = Command::new(inner_command);
+                    command.args(&v.args);
+                    Some((k.clone(), command))
+                } else {
+                    log::warn!(
+                        "Lifecycle script command {k}, value {:?} has no program to run. Skipping",
+                        v
+                    );
+                    None
+                }
+            })
             .collect()
-    }
-
-    fn commands(
-        &self,
-        build: fn(&LifecycleScriptInternal) -> Option<Command>,
-    ) -> impl Iterator<Item = (String, Command)> {
-        self.scripts.iter().filter_map(move |(name, script)| {
-            if let Some(command) = build(script) {
-                Some((name.clone(), command))
-            } else {
-                log::warn!(
-                    "Lifecycle script command {name}, value {script:?} has no program to run. Skipping"
-                );
-                None
-            }
-        })
     }
 
     pub async fn run(
         &self,
-        command_runner: &dyn CommandRunner,
+        command_runnder: &Arc<dyn CommandRunner>,
         working_directory: &Path,
     ) -> Result<(), DevContainerError> {
-        let commands = self.host_script_commands();
-        let command_futures = commands.into_iter().map(|(name, mut command)| async move {
-            log::debug!("Running script {name}");
-            command.current_dir(working_directory);
-            let output = match command_runner.run_command(&mut command).await {
-                Ok(output) => output,
-                Err(error) => {
-                    log::error!("Error running command {name}: {error}");
-                    return Err(DevContainerError::CommandFailed(name));
-                }
-            };
-            log::debug!(
-                "Command {name} output:\n {}",
-                String::from_utf8_lossy(&output.stdout)
-            );
-            if !output.status.success() {
-                log::error!(
-                    "Command {name} failed with {}. Stderr: {}",
-                    output.status,
-                    String::from_utf8_lossy(&output.stderr)
-                );
-                return Err(DevContainerError::DevContainerScriptsFailed);
-            }
-            Ok(())
-        });
+        for (command_name, mut command) in self.script_commands() {
+            log::debug!("Running script {command_name}");
 
-        join_all(command_futures).await.into_iter().collect()
+            command.current_dir(working_directory);
+
+            let output = command_runnder
+                .run_command(&mut command)
+                .await
+                .map_err(|e| {
+                    log::error!("Error running command {command_name}: {e}");
+                    DevContainerError::CommandFailed(command_name.clone())
+                })?;
+            if !output.status.success() {
+                let std_err = String::from_utf8_lossy(&output.stderr);
+                log::error!(
+                    "Command {command_name} produced a non-successful output. StdErr: {std_err}"
+                );
+            }
+            let std_out = String::from_utf8_lossy(&output.stdout);
+            log::debug!("Command {command_name} output:\n {std_out}");
+        }
+        Ok(())
     }
 }
 
@@ -568,13 +528,13 @@ impl<'de> Deserialize<'de> for LifecycleScript {
                 while let Some(key) = map.next_key::<String>()? {
                     let value: Value = map.next_value()?;
                     let script_args = match value {
-                        Value::String(s) => LifecycleScriptInternal::Shell(s),
+                        Value::String(s) => LifecycleScript::shell_command(&s),
                         Value::Array(arr) => {
                             let strings: Vec<String> = arr
                                 .into_iter()
                                 .filter_map(|v| v.as_str().map(|s| s.to_string()))
                                 .collect();
-                            LifecycleScriptInternal::Exec(strings)
+                            strings
                         }
                         _ => continue,
                     };
@@ -711,10 +671,9 @@ mod test {
         devcontainer_api::DevContainerError,
         devcontainer_json::{
             ContainerBuild, DevContainer, DevContainerBuildType, FeatureOptions, ForwardPort,
-            HostRequirements, LifecycleCommand, LifecycleScript, LifecycleScriptInternal,
-            MountDefinition, OnAutoForward, PortAttributeProtocol, PortAttributes, ShutdownAction,
-            UserEnvProbe, ZedCustomization, ZedCustomizationsWrapper,
-            deserialize_devcontainer_json,
+            HostRequirements, LifecycleCommand, LifecycleScript, MountDefinition, OnAutoForward,
+            PortAttributeProtocol, PortAttributes, ShutdownAction, UserEnvProbe, ZedCustomization,
+            ZedCustomizationsWrapper, deserialize_devcontainer_json,
         },
     };
 
@@ -998,14 +957,15 @@ mod test {
                 update_content_command: Some(LifecycleScript::from_map(HashMap::from([
                     (
                         "first".to_string(),
-                        LifecycleScriptInternal::Shell("echo update_content_command".to_string())
+                        vec![
+                            "/bin/sh".to_string(),
+                            "-c".to_string(),
+                            "echo update_content_command".to_string()
+                        ]
                     ),
                     (
                         "second".to_string(),
-                        LifecycleScriptInternal::Exec(vec![
-                            "echo".to_string(),
-                            "update_content_command".to_string()
-                        ])
+                        vec!["echo".to_string(), "update_content_command".to_string()]
                     )
                 ]))),
                 post_create_command: Some(LifecycleScript::from_args(vec![
@@ -1016,11 +976,19 @@ mod test {
                 post_attach_command: Some(LifecycleScript::from_map(HashMap::from([
                     (
                         "something".to_string(),
-                        LifecycleScriptInternal::Shell("echo post_attach_command".to_string())
+                        vec![
+                            "/bin/sh".to_string(),
+                            "-c".to_string(),
+                            "echo post_attach_command".to_string()
+                        ]
                     ),
                     (
                         "something1".to_string(),
-                        LifecycleScriptInternal::Shell("echo something else".to_string())
+                        vec![
+                            "/bin/sh".to_string(),
+                            "-c".to_string(),
+                            "echo something else".to_string()
+                        ]
                     )
                 ]))),
                 wait_for: Some(LifecycleCommand::PostStartCommand),
@@ -1220,14 +1188,15 @@ mod test {
                 update_content_command: Some(LifecycleScript::from_map(HashMap::from([
                     (
                         "first".to_string(),
-                        LifecycleScriptInternal::Shell("echo update_content_command".to_string())
+                        vec![
+                            "/bin/sh".to_string(),
+                            "-c".to_string(),
+                            "echo update_content_command".to_string()
+                        ]
                     ),
                     (
                         "second".to_string(),
-                        LifecycleScriptInternal::Exec(vec![
-                            "echo".to_string(),
-                            "update_content_command".to_string()
-                        ])
+                        vec!["echo".to_string(), "update_content_command".to_string()]
                     )
                 ]))),
                 post_create_command: Some(LifecycleScript::from_args(vec![
@@ -1238,11 +1207,19 @@ mod test {
                 post_attach_command: Some(LifecycleScript::from_map(HashMap::from([
                     (
                         "something".to_string(),
-                        LifecycleScriptInternal::Shell("echo post_attach_command".to_string())
+                        vec![
+                            "/bin/sh".to_string(),
+                            "-c".to_string(),
+                            "echo post_attach_command".to_string()
+                        ]
                     ),
                     (
                         "something1".to_string(),
-                        LifecycleScriptInternal::Shell("echo something else".to_string())
+                        vec![
+                            "/bin/sh".to_string(),
+                            "-c".to_string(),
+                            "echo something else".to_string()
+                        ]
                     )
                 ]))),
                 wait_for: Some(LifecycleCommand::PostStartCommand),
@@ -1448,14 +1425,15 @@ mod test {
                 update_content_command: Some(LifecycleScript::from_map(HashMap::from([
                     (
                         "first".to_string(),
-                        LifecycleScriptInternal::Shell("echo update_content_command".to_string())
+                        vec![
+                            "/bin/sh".to_string(),
+                            "-c".to_string(),
+                            "echo update_content_command".to_string()
+                        ]
                     ),
                     (
                         "second".to_string(),
-                        LifecycleScriptInternal::Exec(vec![
-                            "echo".to_string(),
-                            "update_content_command".to_string()
-                        ])
+                        vec!["echo".to_string(), "update_content_command".to_string()]
                     )
                 ]))),
                 post_create_command: Some(LifecycleScript::from_args(vec![
@@ -1466,11 +1444,19 @@ mod test {
                 post_attach_command: Some(LifecycleScript::from_map(HashMap::from([
                     (
                         "something".to_string(),
-                        LifecycleScriptInternal::Shell("echo post_attach_command".to_string())
+                        vec![
+                            "/bin/sh".to_string(),
+                            "-c".to_string(),
+                            "echo post_attach_command".to_string()
+                        ]
                     ),
                     (
                         "something1".to_string(),
-                        LifecycleScriptInternal::Shell("echo something else".to_string())
+                        vec![
+                            "/bin/sh".to_string(),
+                            "-c".to_string(),
+                            "echo something else".to_string()
+                        ]
                     )
                 ]))),
                 wait_for: Some(LifecycleCommand::PostStartCommand),
@@ -2030,60 +2016,6 @@ mod test {
             );
         } else {
             panic!("Expected post_create_command to be Some");
-        }
-    }
-
-    #[cfg(target_os = "windows")]
-    #[test]
-    fn array_initialize_command_runs_directly_on_the_host() {
-        let json = r#"
-        {
-            "image": "nginx",
-            "initializeCommand": ["echo", "hello world"]
-        }
-        "#;
-
-        let dc = deserialize_devcontainer_json(json).expect("Deserialization should succeed");
-        let commands = dc
-            .initialize_command
-            .expect("Expected initialize_command to be Some")
-            .host_script_commands();
-        let command = commands
-            .get("default")
-            .expect("Array command should have a 'default' key");
-
-        assert_eq!(command.get_program(), std::ffi::OsStr::new("echo"));
-        assert_eq!(
-            command
-                .get_args()
-                .map(|a| a.to_os_string())
-                .collect::<Vec<_>>(),
-            vec![std::ffi::OsString::from("hello world")],
-            "Array-form host command must exec directly without a shell wrapper"
-        );
-    }
-
-    #[cfg(target_os = "windows")]
-    #[test]
-    fn string_initialize_command_preserves_quoting_on_windows() {
-        for script in [
-            r#"echo "hello world""#,
-            r#""%ComSpec%" /C echo "hello world""#,
-        ] {
-            let mut commands = LifecycleScript::from_str(script).host_script_commands();
-            let command = commands
-                .get_mut("default")
-                .expect("String command should have a 'default' key");
-
-            let output =
-                gpui::block_on(command.output()).expect("cmd should run initializeCommand");
-
-            assert!(output.status.success(), "{script} should succeed");
-            assert_eq!(
-                String::from_utf8_lossy(&output.stdout).trim(),
-                "\"hello world\"",
-                "cmd must receive {script} as written"
-            );
         }
     }
 }

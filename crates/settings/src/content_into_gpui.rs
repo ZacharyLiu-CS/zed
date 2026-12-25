@@ -1,12 +1,12 @@
 use gpui::{
-    FontFeatureTag, FontFeatures, FontStyle, FontWeight, Modifiers, Pixels, SharedString,
+    FontFeatures, FontStyle, FontWeight, Modifiers, Pixels, SharedString,
     WindowBackgroundAppearance, px,
 };
 use settings_content::{
     FontFamilyName, FontFeaturesContent, FontSize, FontStyleContent, FontWeightContent,
     ModifiersContent, PixelSetting, WindowBackgroundContent,
 };
-use util::ResultExt as _;
+use std::sync::Arc;
 
 /// A trait for converting settings content types into their GPUI equivalents.
 pub trait IntoGpui {
@@ -38,11 +38,7 @@ impl IntoGpui for FontFeaturesContent {
     type Output = FontFeatures;
 
     fn into_gpui(self) -> Self::Output {
-        FontFeatures::new(
-            self.0
-                .into_iter()
-                .filter_map(|(tag, value)| Some((tag.parse::<FontFeatureTag>().log_err()?, value))),
-        )
+        FontFeatures(Arc::new(self.0.into_iter().collect()))
     }
 }
 
@@ -94,11 +90,7 @@ impl IntoGpui for FontFamilyName {
     type Output = SharedString;
 
     fn into_gpui(self) -> Self::Output {
-        match &*self.0 {
-            ".ZedSans" | "Zed Plex Sans" => SharedString::new_static("IBM Plex Sans"),
-            ".ZedMono" | "Zed Plex Mono" => SharedString::new_static("Lilex"),
-            _ => SharedString::from(self.0),
-        }
+        SharedString::from(self.0)
     }
 }
 

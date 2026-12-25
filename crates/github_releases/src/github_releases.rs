@@ -51,51 +51,68 @@ pub fn download_server_binary(
     destination_path: &Path,
     asset_kind: AssetKind,
 ) -> Task<Result<()>> {
-    download_server_asset(
+    spawn_download(
         executor,
         http_client,
         url,
         digest,
         destination_path,
-        ServerAsset::Archive(asset_kind),
+        DownloadedAsset::Archive(asset_kind),
     )
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub enum ServerAsset {
-    Archive(AssetKind),
-    RawBinary(String),
-}
-
-pub fn download_server_asset(
+pub fn download_server_raw_binary(
     executor: &BackgroundExecutor,
     http_client: Arc<dyn HttpClient>,
     url: &str,
     digest: Option<&str>,
     destination_path: &Path,
-    asset: ServerAsset,
+    binary_file_name: &str,
+) -> Task<Result<()>> {
+    spawn_download(
+        executor,
+        http_client,
+        url,
+        digest,
+        destination_path,
+        DownloadedAsset::RawBinary(binary_file_name.to_owned()),
+    )
+}
+
+enum DownloadedAsset {
+    Archive(AssetKind),
+    RawBinary(String),
+}
+
+fn spawn_download(
+    executor: &BackgroundExecutor,
+    http_client: Arc<dyn HttpClient>,
+    url: &str,
+    digest: Option<&str>,
+    destination_path: &Path,
+    downloaded_asset: DownloadedAsset,
 ) -> Task<Result<()>> {
     let url = url.to_owned();
     let digest = digest.map(ToOwned::to_owned);
     let destination_path = destination_path.to_owned();
     executor.spawn(async move {
-        download_to_directory(
+        download_server_asset(
             &*http_client,
             &url,
             digest.as_deref(),
             &destination_path,
-            asset,
+            downloaded_asset,
         )
         .await
     })
 }
 
-async fn download_to_directory(
+async fn download_server_asset(
     http_client: &dyn HttpClient,
     url: &str,
     digest: Option<&str>,
     destination_path: &Path,
-    asset: ServerAsset,
+    downloaded_asset: DownloadedAsset,
 ) -> Result<()> {
     log::info!("downloading {url} into {destination_path:?}");
     let mut response = http_client
@@ -117,8 +134,8 @@ async fn download_to_directory(
         .with_context(|| format!("creating staging directory in {destination_parent:?}"))?;
     let staged_path = staging_directory.path().join("download");
 
-    match asset {
-        ServerAsset::Archive(asset_kind) => {
+    match downloaded_asset {
+        DownloadedAsset::Archive(asset_kind) => {
             download_and_extract(
                 response.body_mut(),
                 digest,
@@ -129,7 +146,7 @@ async fn download_to_directory(
             )
             .await?
         }
-        ServerAsset::RawBinary(binary_file_name) => {
+        DownloadedAsset::RawBinary(binary_file_name) => {
             async_fs::create_dir(&staged_path)
                 .await
                 .with_context(|| format!("creating directory {staged_path:?}"))?;
@@ -373,13 +390,13 @@ mod tests {
             body: contents,
         };
 
-        download_server_asset(
+        download_server_raw_binary(
             &executor,
             Arc::new(client),
             "https://example.com/agent-binary",
             Some(&expected_sha_256),
             &destination_path,
-            ServerAsset::RawBinary("agent-binary".into()),
+            "agent-binary",
         )
         .await
         .unwrap();
@@ -410,13 +427,13 @@ mod tests {
             body: b"rate limit exceeded".to_vec(),
         };
 
-        let error = download_server_asset(
+        let error = download_server_raw_binary(
             &executor,
             Arc::new(client),
             "https://example.com/agent-binary",
             None,
             &destination_path,
-            ServerAsset::RawBinary("agent-binary".into()),
+            "agent-binary",
         )
         .await
         .unwrap_err();
@@ -440,13 +457,13 @@ mod tests {
             body: b"some binary".to_vec(),
         };
 
-        let error = download_server_asset(
+        let error = download_server_raw_binary(
             &executor,
             Arc::new(client),
             "https://example.com/agent-binary",
             Some("0000000000000000000000000000000000000000000000000000000000000000"),
             &destination_path,
-            ServerAsset::RawBinary("agent-binary".into()),
+            "agent-binary",
         )
         .await
         .unwrap_err();
@@ -515,13 +532,13 @@ mod tests {
             body: b"binary".to_vec(),
         };
 
-        download_server_asset(
+        download_server_raw_binary(
             &executor,
             Arc::new(client),
             "https://example.com/agent-binary",
             None,
             &destination_path,
-            ServerAsset::RawBinary("agent-binary".into()),
+            "agent-binary",
         )
         .await
         .unwrap();

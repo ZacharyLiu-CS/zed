@@ -4651,12 +4651,12 @@ impl OutlinePanel {
             };
 
             let mut matched_ids = match_strings(
-                Arc::new(generation_state.match_candidates),
+                &generation_state.match_candidates,
                 &query,
                 true,
                 true,
                 usize::MAX,
-                Default::default(),
+                &AtomicBool::default(),
                 cx.background_executor().clone(),
             )
             .await

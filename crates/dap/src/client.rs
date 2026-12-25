@@ -285,12 +285,9 @@ mod tests {
         atomic::{AtomicBool, Ordering},
     };
 
-    #[ctor::ctor(unsafe)]
-    fn init_logger() {
-        zlog::init_test();
-    }
-
     pub fn init_test(cx: &mut gpui::TestAppContext) {
+        zlog::init_test();
+
         cx.update(|cx| {
             let settings = SettingsStore::test(cx);
             cx.set_global(settings);
